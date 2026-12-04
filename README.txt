@@ -49,12 +49,17 @@ FEATURES
   to each support pawn in turn. Each pawn changes vocation with its own
   rank and Discipline. The usual level requirement applies (advanced
   vocations from level 10).
+- Use items from any pawn's inventory. Use is no longer greyed out in
+  your main pawn's and your support pawns' inventories, and the item
+  acts on the pawn that carries it, as if it had used it itself:
+  curatives heal it, cures and buffs apply to it, and specialty arrows
+  are readied by it (only while it holds a bow). Quest and DLC items
+  that only you can use stay greyed out.
 - Inclination elixirs for any pawn. The nine inclination elixirs
-  (Scather's to Acquisitor's) and the Neutralizing Elixir can be used
-  from your main pawn's and your support pawns' inventories. They act on
-  the pawn that carries them, so you can steer a support pawn's
-  inclination too. Used from your own inventory they still go to your
-  main pawn, as before.
+  (Scather's to Acquisitor's) and the Neutralizing Elixir work the same
+  way: they act on the pawn that carries them, so you can steer a
+  support pawn's inclination too. Used from your own inventory they
+  still go to your main pawn, as before.
 - Gear for support pawns. Gear you take off a support pawn stays in its
   inventory instead of being sent away when you close the equipment
   menu, and the "Removing this equipment will send it away" prompt is
@@ -65,7 +70,7 @@ FEATURES
   vocation can't use. Barroch's upgrade screen gets pages for your
   support pawns too, as the smiths' does.
 - Configurable. Four switches in realpawns.ini: persist, pawn
-  progression, inclination elixirs and pawn gear.
+  progression, pawn items and pawn gear.
 - Reversible. All changes are made in memory while the game runs. Remove
   realpawns.dll and the game goes back to its stock behaviour. Progress
   already earned stays in your save, as it would after a normal hire.
@@ -114,7 +119,7 @@ INSTALLATION
        clones: ready
        persist: on
        pawn progression: ready
-       inclination elixirs: ready
+       pawn items: ready
        pawn gear: ready
 
    A realpawns folder is created next to the DLL. It holds one file per
@@ -139,12 +144,13 @@ are always on.
     persist = 1            ; hired clones' progress is saved for rehire
     pawn_progression = 1   ; Discipline, leveling, skill tabs and
                            ; vocation change for support pawns
-    inclination_elixirs = 1 ; elixirs usable from any pawn's inventory
+    pawn_items = 1         ; items (and elixirs) usable from any pawn's
+                           ; inventory, on that pawn
     pawn_gear = 1          ; keep unequipped gear, equip restricted and
                            ; upgraded gear, Barroch's upgrade pages
 
 Giving support pawns restricted items (with [Give] or from storage) is
-on while inclination_elixirs or pawn_gear is on: the elixirs are
+on while pawn_items or pawn_gear is on: the elixirs are
 restricted items.
 
 
@@ -181,6 +187,9 @@ NOTES
   unlocked, so they pay no Discipline to unlock one.
 - Inclination: support pawns' inclinations still never drift on their
   own; only elixirs change them.
+- Pawn items: a pawn that is down, dead or away can't be given an item
+  this way. Using a readied arrow again unreadies it, as for you. The
+  pawn's own AI may still pick other arrows by itself.
 - Gear: a few specific items are blocked for support pawns by the
   game's vocation check rather than the rules above, and stay blocked.
   dinput8's ignoreEquipVocation option lifts them along with every
@@ -219,7 +228,8 @@ Source layout:
     src/skilltabs.c   support pawn tabs on the inn skill screen
     src/innate.c      vocation starting skills
     src/vocation.c    vocation change for support pawns
-    src/inclination.c inclination elixirs from any pawn's inventory
+    src/inclination.c inclination elixirs act on the pawn carrying them
+    src/pawnuse.c     Use for items in any pawn's inventory
     src/unequip.c     keep gear unequipped from support pawns
     src/restrict.c    equip / give / withdraw restrictions
 

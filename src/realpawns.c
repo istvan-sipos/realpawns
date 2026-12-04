@@ -10,6 +10,7 @@
 #include "innate.h"
 #include "vocation.h"
 #include "inclination.h"
+#include "pawnuse.h"
 #include "unequip.h"
 #include "restrict.h"
 
@@ -22,7 +23,7 @@ static char  g_log_mode[32] = "truncate";
 static FILE *g_log;
 static int   g_persist = 1;
 static int   g_progression = 1;   /* Discipline, leveling, skill tabs, vocation */
-static int   g_inclination = 1;
+static int   g_pawn_items = 1;  /* Use from pawn inventories, elixirs   */
 static int   g_pawn_gear = 1;     /* unequip, equip, upgrade pages             */
 static struct unequip_opts  g_unequip;
 static struct restrict_opts g_restrict;
@@ -56,7 +57,7 @@ static void read_config(void)
                              sizeof g_log_mode, ini);
     g_persist     = GetPrivateProfileIntA("features", "persist", 1, ini) != 0;
     g_progression = GetPrivateProfileIntA("features", "pawn_progression", 1, ini) != 0;
-    g_inclination = GetPrivateProfileIntA("features", "inclination_elixirs", 1, ini) != 0;
+    g_pawn_items  = GetPrivateProfileIntA("features", "pawn_items", 1, ini) != 0;
     g_pawn_gear   = GetPrivateProfileIntA("features", "pawn_gear", 1, ini) != 0;
 
     rp_level_up = g_progression;
@@ -66,7 +67,7 @@ static void read_config(void)
     g_restrict.upgrade_pages = g_pawn_gear;
     /* the elixirs are restricted items: support pawns can only be handed
      * them with the give patch */
-    g_restrict.give = g_pawn_gear || g_inclination;
+    g_restrict.give = g_pawn_gear || g_pawn_items;
 }
 
 static void open_log(void)
@@ -124,11 +125,16 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID reserved)
             patch_logf("pawn progression: disabled in realpawns.ini");
         }
 
-        if (g_inclination)
-            patch_logf("inclination elixirs: %s", inclination_install() ? "ready" :
-                       "NOT installed (see above)");
-        else
-            patch_logf("inclination elixirs: disabled in realpawns.ini");
+        if (g_pawn_items) {
+            /* the elixir effect patch first: the gate only lets elixirs
+             * through when it is in place */
+            int ok_i = inclination_install();
+            int ok_u = pawnuse_install(ok_i);
+            patch_logf("pawn items: %s", ok_i && ok_u ? "ready" :
+                       "one or more patches NOT installed (see above)");
+        } else {
+            patch_logf("pawn items: disabled in realpawns.ini");
+        }
 
         if (g_pawn_gear) {
             int ok_u = unequip_install(&g_unequip);
@@ -136,7 +142,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID reserved)
             patch_logf("pawn gear: %s", ok_u && ok_g ? "ready" :
                        "one or more patches NOT installed (see above)");
         } else if (g_restrict.give) {
-            /* inclination elixirs still need it */
+            /* pawn items still need it (elixirs) */
             patch_logf("pawn gear: disabled in realpawns.ini, giving restricted "
                        "items %s", restrict_install(&g_restrict) ? "on" :
                        "NOT installed (see above)");

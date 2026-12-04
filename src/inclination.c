@@ -6,9 +6,9 @@
  * the bag owner: it runs the item effect on the owner's actor and removes
  * the item from the owner's bag.
  *
- *   M  0x00460CB0  FUN_00460cb0 (can-use check, EAX = item, arg = bag
- *                  owner): for elixirs in a pawn's bag, answer from our
- *                  own check on that pawn instead of "not your bag" (5).
+ * The menu gate (FUN_00460cb0) is patched in pawnuse.c, which asks
+ * inclination_usable() about elixirs in a pawn's bag.
+ *
  *   E  0x00B7504F  FUN_00b74e40 (item effect on an actor, EBX = actor,
  *                  EBP = item): the elixir block is replaced.  Elixirs
  *                  from a support pawn's bag act on that pawn; everything
@@ -51,7 +51,7 @@
 #define PB_PROGRESS    0x30u         /* everything gated below 9000      */
 
 void *rp_in_fn_can_main, *rp_in_fn_apply;
-void *rp_in_res_m, *rp_in_res_e;
+void *rp_in_res_e;
 
 static const char *const k_names[9] = {
     "Scather", "Medicant", "Mitigator", "Challenger", "Utilitarian",
@@ -143,13 +143,12 @@ static int held_item(const uint8_t *item)
     return !def || ((*(const uint32_t*)(def + 0x58) >> 13) & 1);
 }
 
-/* ---- M: can-use check ------------------------------------------------- */
+/* ---- can-use check (called from pawnuse.c's gate) ---------------------- */
 
 /* Last answer logged per bag owner, so the menu redraw doesn't spam. */
 static int g_last_item[4], g_last_rc[4] = { -1, -1, -1, -1 };
 
-__attribute__((used))
-static int __cdecl inc_usable(uint8_t *item, int owner)
+int inclination_usable(uint8_t *item, int owner)
 {
     int no = *(int16_t*)(item + 0x10), rc;
     const char *why = NULL;
@@ -181,30 +180,6 @@ static int __cdecl inc_usable(uint8_t *item, int owner)
         g_last_rc[owner] = rc;
     }
     return rc;
-}
-
-/* Entry of FUN_00460cb0, replacing CMP dword [ESP+4],0 (5 bytes). */
-__attribute__((naked, used)) static void m_shim(void)
-{
-    __asm__ (
-        "movl   4(%esp), %ecx          \n"   /* bag owner */
-        "decl   %ecx                   \n"
-        "cmpl   $2, %ecx               \n"   /* owner 1..3 */
-        "ja     1f                     \n"
-        "movswl 0x10(%eax), %edx       \n"
-        "subl   $1520, %edx            \n"
-        "cmpl   $9, %edx               \n"
-        "ja     1f                     \n"
-        "incl   %ecx                   \n"
-        "pushl  %ecx                   \n"
-        "pushl  %eax                   \n"
-        "call   _inc_usable            \n"
-        "addl   $8, %esp               \n"
-        "ret    $4                     \n"
-        "1:                            \n"
-        "cmpl   $0, 4(%esp)            \n"   /* the replaced instruction */
-        "jmp    *_rp_in_res_m          \n"
-    );
 }
 
 /* ---- E: elixir effect ------------------------------------------------- */
@@ -300,7 +275,6 @@ int inclination_install(void)
 {
     rp_in_fn_can_main = patch_va(VA_CAN_MAIN);
     rp_in_fn_apply    = patch_va(VA_APPLY);
-    rp_in_res_m       = patch_va(0x00460CB5u);
     rp_in_res_e       = patch_va(0x00B75086u);
 
     /* CMP [ESP+4],0x5F9; JA */
@@ -309,10 +283,6 @@ int inclination_install(void)
     static const uint8_t k_apply[] = { 0x56, 0x8B, 0xF0, 0x80, 0x7E, 0x08, 0x00, 0x0F, 0x85 };
     /* SUB ESP,0x14; PUSH EBX; PUSH EBP; MOV EBP,[ESP+0x20]; MOV EBX,ECX */
     static const uint8_t k_effect[] = { 0x83, 0xEC, 0x14, 0x53, 0x55, 0x8B, 0x6C, 0x24, 0x20, 0x8B, 0xD9 };
-    /* CMP [ESP+4],0; PUSH ESI; MOV ESI,EAX; JZ +9; MOV EAX,5; POP ESI; RET 4 */
-    static const uint8_t k_m[] = {
-        0x83, 0x7C, 0x24, 0x04, 0x00, 0x56, 0x8B, 0xF0, 0x74, 0x09,
-        0xB8, 0x05, 0x00, 0x00, 0x00, 0x5E, 0xC2, 0x04, 0x00 };
     /* MOVSX EDX,[EBP+0x10]; CMP EDX,0x5F0; JC; PUSH EDX; CALL FUN_00441a00;
      * TEST AL,AL; JZ; MOV ECX,[0x018DB4CC]; MOV EAX,[ECX+0x9A0]; TEST; JZ;
      * MOV EAX,[EAX+0x2E64]; PUSH EDX; ADD EAX,0x88; CALL FUN_0057ef30;
@@ -331,18 +301,15 @@ int inclination_install(void)
                      k_apply, sizeof k_apply) ||
         !patch_check("inclination: item effect (0x00B74E40)", VA_EFFECT,
                      k_effect, sizeof k_effect) ||
-        !patch_check("inclination M (0x00460CB0)", 0x00460CB0u, k_m, sizeof k_m) ||
         !patch_check("inclination E (0x00B7504F)", 0x00B7504Fu, k_e, sizeof k_e))
         return 0;
 
-    /* E first: on its own it only changes what an elixir from a support
-     * bag does, and vanilla never uses one from there. */
-    uint8_t e[10] = { 0xE9 }, m[5] = { 0xE9 };
+    /* On its own this only changes what an elixir from a support bag
+     * does, and vanilla never uses one from there (pawnuse.c opens the
+     * menu gate). */
+    uint8_t e[10] = { 0xE9 };
     *(int32_t*)(e + 1) = (int32_t)((uint8_t*)e_shim - (patch_va(0x00B7504Fu) + 5));
     for (int i = 5; i < 10; i++) e[i] = 0x90;
-    *(int32_t*)(m + 1) = (int32_t)((uint8_t*)m_shim - (patch_va(0x00460CB0u) + 5));
     return patch_bytes("inclination E (0x00B7504F)", 0x00B7504Fu, k_e, sizeof k_e,
-                       0, e, sizeof e) &&
-           patch_bytes("inclination M (0x00460CB0)", 0x00460CB0u, k_m, sizeof k_m,
-                       0, m, sizeof m);
+                       0, e, sizeof e);
 }

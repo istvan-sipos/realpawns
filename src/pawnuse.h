@@ -1,0 +1,14 @@
+#ifndef REALPAWNS_PAWNUSE_H
+#define REALPAWNS_PAWNUSE_H
+
+/* pawnuse: Use is enabled for items in the main pawn's and the support
+ * pawns' inventories and acts on that pawn: curatives, cures and buffs on
+ * the pawn, specialty arrows readied by the pawn (if it holds a bow).
+ * Arisen-only quest / DLC items stay greyed out.  With `elixirs` set the
+ * inclination elixirs are answered by inclination.c (its effect patch
+ * must be in place); otherwise they stay greyed out too. */
+
+/* Returns 1 when the menu gate patch is in place. */
+int pawnuse_install(int elixirs);
+
+#endif

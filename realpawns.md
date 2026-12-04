@@ -731,6 +731,59 @@ copies record `+0x1348` into param `+0x14BC`.
   `mInfo[ INFO_TYPE_* ]`; rift overlay writes record `+0x1348`. Capture log
   lists the active inclinations. The existing store files already hold
   mInfo (parser checked natively against all three).
+- Since pawn items (2026-12-04) the M patch lives in `src/pawnuse.c` (see the next
+  section); `inc_usable` is now `inclination_usable()`.
+
+### Items from any pawn's inventory (2026-12-04)
+
+Goal: Use enabled for items in a pawn's bag, acting on that pawn
+(curatives, cures and buffs, specialty arrows). Dynamic: whatever the
+Arisen may use, minus the Arisen-only items.
+
+Research (owner 0 = Arisen, 1 = main pawn, 2/3 support, 4 storage):
+
+- Gate `FUN_00460cb0(EAX=item; push owner)`: `owner != 0` → 5. Then:
+  `def+0x38 & 0x3E0 == 0x60` → 1; `item+0x20` bit 8 → 2;
+  `def+0x38 & 0x7000 == 0` → 1; no Arisen actor → 5;
+  `FUN_00441fa0(EDX=itemNo)` false → 4 (true for everything outside the
+  elixir range and the 0x5FA..0x628 list in `FUN_00460360`); held item (`def+0x58` bit 13)
+  → weapon `FUN_00442570(EAX=0)+0x18` (Arisen's; for owner n it is
+  `pBase+0xA6860+n*0x1660`, the slot param) must have family
+  (`id>>24`) 10 or 11, else 3; item specials 0x11D, 0x736/0x739/0x740/
+  0x74A, 0x73A → 2 in some states; else 0.
+- Use `FUN_0066b230(this=gui, EAX=item; push owner)`: actor = owner's;
+  0x42 / 0x6BC and 0x96 run Arisen-only flows for any owner, owner 0
+  with `def+0x38 & 0x78000` opens a screen; everything else calls
+  `FUN_00b747f0(actor, item, 1, 0, 0, 0)`.
+- `FUN_00b747f0`: effect via actor vtable +0x2DC on the actor of
+  `item+0x14` (use-kind 4 = every party actor); held items set
+  `actor+0x3D80` = item, `item+0x20 |= 2` (readied; same item again
+  unreadies), `FUN_00b74ce0` maps 0x83..0x8C / 0x111 to arrow kind
+  `actor+0x3CBC`; removes one from the owner's bag (`FUN_0045edf0`). The
+  pawn AI's item actions (`FUN_00add680`, `FUN_00ade7c0`, `FUN_00b04320`,
+  `FUN_00b10220`) call it too, with effect 0.
+- Effect `FUN_00b74e40` (this = actor): HP `def+0x70`, stamina
+  `def+0x72`, `FUN_00853a50` cures and buffs (`def+0x68..0x6E`, debuff
+  levels), all on `this`.
+- Readied arrow writers: only `FUN_00b747f0`, the actor reset in
+  `FUN_00b54b30`, the per-frame clear in `FUN_00b5f080` (weapon family
+  not 10/11) and `FUN_00b80c70` (restore from the bag item with bit 1,
+  skipped for actors with `0x206D & 8` / `0x206E & 0x18`).
+
+Implementation (`src/pawnuse.c`, ini `[features] pawn_items`, which
+replaces `inclination_elixirs`):
+
+- M `0x00460CB0` (entry `CMP [ESP+4],0` → JMP): owners 1..3 →
+  `pawn_usable`; others run the original code.
+- Elixirs 1520..1529 → `inclination_usable` (5 if its E patch is not
+  in place). Others: vanilla's order with the owner swapped in: 1 / 2 /
+  1 / no Arisen 5 / Arisen-only 5 (`def+0x38 & 0x78000`, 0x42, 0x96,
+  0x11D, 0x6BC, 0x736, 0x739, 0x73A, 0x740, 0x74A: quest / DLC items,
+  confirmed by the user) / pawn not present, inactive or down 4 /
+  `FUN_00441fa0` false 4 / held item without a bow in the owner's slot
+  param 3 / 0. Logged once per bag owner and item, with the def flags.
+- No patch on the Use or effect path.
+- Open: the pawn AI may re-pick arrows on its own (deferred by the user).
 
 ## Pawn leveling via clones (design + research, 2026-11-25)
 
