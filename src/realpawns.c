@@ -58,17 +58,15 @@ static void read_config(void)
     g_progression = GetPrivateProfileIntA("features", "pawn_progression", 1, ini) != 0;
     g_inclination = GetPrivateProfileIntA("features", "inclination_elixirs", 1, ini) != 0;
     g_pawn_gear   = GetPrivateProfileIntA("features", "pawn_gear", 1, ini) != 0;
-    rp_vc_marker  = GetPrivateProfileIntA("vocation", "marker_item", 1529, ini);
-    rp_vc_consume = GetPrivateProfileIntA("vocation", "consume_marker", 0, ini) != 0;
 
     rp_level_up = g_progression;
     g_unequip.keep_items     = g_pawn_gear;
     g_unequip.skip_prompt    = g_pawn_gear;
     g_restrict.equip         = g_pawn_gear;
     g_restrict.upgrade_pages = g_pawn_gear;
-    /* the vocation marker and the elixirs are restricted items: support
-     * pawns can only be handed them with the give patch */
-    g_restrict.give = g_pawn_gear || g_progression || g_inclination;
+    /* the elixirs are restricted items: support pawns can only be handed
+     * them with the give patch */
+    g_restrict.give = g_pawn_gear || g_inclination;
 }
 
 static void open_log(void)
@@ -120,10 +118,8 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID reserved)
             int ok_d = discipline_install();
             int ok_t = skilltabs_install();
             int ok_v = vocation_install();
-            patch_logf("pawn progression: %s (marker item %d, %s)",
-                       ok_d && ok_t && ok_v ? "ready" :
-                       "one or more patches NOT installed (see above)",
-                       rp_vc_marker, rp_vc_consume ? "used up" : "kept");
+            patch_logf("pawn progression: %s", ok_d && ok_t && ok_v ? "ready" :
+                       "one or more patches NOT installed (see above)");
         } else {
             patch_logf("pawn progression: disabled in realpawns.ini");
         }
@@ -140,7 +136,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID reserved)
             patch_logf("pawn gear: %s", ok_u && ok_g ? "ready" :
                        "one or more patches NOT installed (see above)");
         } else if (g_restrict.give) {
-            /* pawn progression / inclination elixirs still need it */
+            /* inclination elixirs still need it */
             patch_logf("pawn gear: disabled in realpawns.ini, giving restricted "
                        "items %s", restrict_install(&g_restrict) ? "on" :
                        "NOT installed (see above)");

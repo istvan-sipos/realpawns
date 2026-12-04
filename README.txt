@@ -43,11 +43,12 @@ FEATURES
   upgrades could never be learned. realpawns gives every rift pawn the
   starting skills of every vocation, like a character who has tried
   them all. Skills you normally buy with Discipline are not given away.
-- Vocation change for support pawns. Give a support pawn a Neutralizing
-  Elixir (configurable), then open the vocation screen: that pawn takes
-  the main pawn's row and can change vocation with its own rank and
-  Discipline. The usual level requirement applies (advanced vocations
-  from level 10). Optionally the elixir is used up on each change.
+- Vocation change for support pawns. On the vocation screen the pawn
+  tab steps through every pawn in your party: switch to it as usual
+  (Ins / PgUp, or LB / RB), then press again to go from the main pawn
+  to each support pawn in turn. Each pawn changes vocation with its own
+  rank and Discipline. The usual level requirement applies (advanced
+  vocations from level 10).
 - Inclination elixirs for any pawn. The nine inclination elixirs
   (Scather's to Acquisitor's) and the Neutralizing Elixir can be used
   from your main pawn's and your support pawns' inventories. They act on
@@ -112,7 +113,7 @@ INSTALLATION
 
        clones: ready
        persist: on
-       pawn progression: ready (marker item 1529, kept)
+       pawn progression: ready
        inclination elixirs: ready
        pawn gear: ready
 
@@ -142,13 +143,9 @@ are always on.
     pawn_gear = 1          ; keep unequipped gear, equip restricted and
                            ; upgraded gear, Barroch's upgrade pages
 
-    [vocation]
-    marker_item = 1529     ; item that picks the pawn (Neutralizing Elixir)
-    consume_marker = 0     ; 1 = one is used up per vocation change
-
 Giving support pawns restricted items (with [Give] or from storage) is
-on while any of pawn_progression, inclination_elixirs or pawn_gear is
-on: the elixirs and the vocation marker are restricted items.
+on while inclination_elixirs or pawn_gear is on: the elixirs are
+restricted items.
 
 
 NOTES
@@ -175,16 +172,15 @@ NOTES
   used and can be deleted. A rift pawn already in your party becomes
   a clone at the next save; save once more afterwards so the save file
   carries its new id too.
-- Vocation change: the first support pawn that is present (not dead or
-  away) and carries the marker item is picked, slot 2 before slot 3. While
-  one carries it, the vocation screen shows that pawn instead of your main
-  pawn; take the item back to change your main pawn. Cancelling costs
-  nothing. Rift pawns come with every vocation unlocked, so they pay no
-  Discipline to unlock one.
+- Vocation change: the pawn tab lists the pawns that are present (not
+  dead or away): the main pawn first, then the support pawns, slot 2
+  before slot 3. The tab shows the name of the pawn you are on, and its
+  arrow goes dark at the last one. You can pick a new vocation for each
+  of them before leaving the screen; all changes are made when you
+  leave. Cancelling costs nothing. Rift pawns come with every vocation
+  unlocked, so they pay no Discipline to unlock one.
 - Inclination: support pawns' inclinations still never drift on their
-  own; only elixirs change them. The Neutralizing Elixir is also the
-  default vocation marker, so using it from a pawn's inventory uses up
-  that pawn's marker.
+  own; only elixirs change them.
 - Gear: a few specific items are blocked for support pawns by the
   game's vocation check rather than the rules above, and stay blocked.
   dinput8's ignoreEquipVocation option lifts them along with every

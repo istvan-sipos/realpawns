@@ -553,6 +553,71 @@ vanilla) every patch is a no-op unless an elixir pawn was chosen.
 Item calls: `FUN_0045f500` (find, ret 8) and `FUN_00458230` (remove, ret 4)
 under the item-manager lock (recursive critical section at `itemMgr+4`).
 
+### Vocation change via the character tabs (2026-11-27)
+
+Replaces the marker item. The screen keeps its two rows and two tabs
+(left = Arisen, right = pawn); the right tab now steps through every
+present pawn (slot 1, 2, 3) with the same keys (Ins / PgUp, LCtrl / LAlt,
+LB / RB). Row 1 is multiplexed: the redirect patches A-E of 1.1.0 read
+`rp_vc_row1`, which now changes while the screen is open.
+
+Research:
+
+- Character tab list `gui+0x2C0` is a generic list (vtable `0x0154C2A0`,
+  base `0x01560080`): cursor `+0x9C`, values `+0xA4` (copied by
+  `FUN_005ffc70`, count*4 bytes), count `+0xA8`. Input `FUN_006744d0`:
+  codes 0x47 / 0x48 call vtable `+0x5C` (prev, `0x00603410`) / `+0x58`
+  (next, `0x00603350`). Next: count <= 1 or (cursor == count-1 and no wrap
+  flag `+0x86`/`+0x87`) plays the error sound, else cursor++ and posts
+  event 0x15, whose callback is field `+0x58` (`FUN_00673920`, right).
+  Prev mirrors it with event 0x16 / field `+0x5C` (`FUN_00673830`, left).
+  The callbacks are also called directly by the mouse handler
+  `FUN_00674710` (left tab: cursor 0, right tab: cursor 1).
+- Every screen function reads the tab *value* as the row, so values
+  `{0,1,1,1}` keep them all on rows 0/1; a private table maps the cursor
+  to the party slot.
+- Layout anims (`FUN_01104280(ECX = gui+0x118 entry, seq, force)`):
+  entry 0x12 left arrow (0x8C on, 0x140 off, 0x144 off at open), entry
+  0x13 right arrow (0x8E on, 0x141 off, 0x145 off at open), entry 0x24 tab
+  highlight (0 left, 1 right, 2 Arisen only).
+- Tab names: text objects `[[[gui+0x104]+4]+0xE8]` + 0x24 (Arisen) /
+  + 0x2C (pawn), vtable `+0x54`(name, c, c, len), written once in init.
+  Name: `param+0x708 ? *(+0x708)+8 : param+0x70C`, or message
+  `*(pBase+0xBE348)` id `param+0x704` when `pBase+0x16D8` and
+  (`pBase+0x30 < 1000` or the id is in `0x0153EA38[5]`).
+- Per-row state: chosen job `+0x29C[2]`, changed `+0x2A4[2]`, unlock costs
+  `+0x270[2][10]` (set to 0 once paid), working copy `+0x2F0 + row*0x7F0`
+  and 5 models per row (`FUN_00674090(gui, row, job)`, stdcall, keys
+  `row*1000+job`, rebuilt from the row's param each call). DP and unlock
+  are paid at selection (state 0xB); the vocation itself is applied on
+  close (state 0xD, `FUN_00674360`).
+- Two more 2-row assumptions: the exit check `FUN_00673300` (list
+  `+0x2B0` field `+0x24`) loops rows 0/1 for a pending change, and the
+  close wait (F) checks rows 0/1.
+
+Implementation (`src/vocation.c`):
+
+- init wrapper: targets = present slots 1..3 in order; row 1 = the first
+  one (so init's own present / name / anim logic covers a dead main pawn
+  too); per-slot pending state (job from the param, costs).
+- H `0x00670456`: CALL `FUN_004e7fc0` via a shim that passes count =
+  1 + pawns and values `{0,1,1,1}` (only when init found row 1 present).
+- I `0x00673830` / `0x00673920` entries: shim maps the cursor to a slot;
+  slot 0 runs the left body, any pawn runs the right body. A different
+  pawn first swaps row-1 state out / in (`g_pend`), rebuilds the row-1
+  models and rewrites the right tab's name.
+- J `0x0067395C`: the right body's right-arrow anim is 0x8E (on) while
+  a next pawn exists, else 0x141 as vanilla.
+- K `0x0067331A`: exit asks for confirmation if any target has a
+  pending change.
+- F: row 1 waits for the refresh flags of slots 1..3.
+- G: applies row 0 and every pawn with a pending change.
+- M `0x006747E5`: clicking the right tab while on a pawn calls the
+  list's next (vtable `+0x58`), like the key.
+- Marker item, item find/remove and the `[vocation]` ini section are
+  gone; pawn progression no longer needs the give patch
+  (`give = pawn_gear || inclination_elixirs`).
+
 ### Inclination elixirs on any pawn (research, 2026-11-25)
 
 Goal: allow Use on the nine inclination elixirs and the Neutralizing Elixir
