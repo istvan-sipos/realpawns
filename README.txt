@@ -7,8 +7,8 @@ Pawns you hire from the rift normally stay as they were made: they earn
 no Discipline, you can't teach them skills, and whatever you change on
 them is gone the next time you hire them. With realpawns every pawn you
 hire grows while it travels with you and levels up. The ones you want to
-keep, you give a Wakestone: the official offline pawn becomes your own
-copy, which remembers all of it.
+keep, you give a Wakestone: the pawn becomes your own copy, which
+remembers all of it.
 
 
 FEATURES
@@ -18,13 +18,14 @@ FEATURES
   levels up while it is in your party. It keeps that for as long as it
   stays; once it leaves (dismissed, or lost after dying), hiring it again
   brings back the pawn as the rift made it.
-- A Wakestone keeps a pawn. Give a hired official rift pawn a Wakestone
-  and use it from the pawn's inventory: the pawn becomes your clone, with
-  its own rift id, and the Wakestone is used up. The original stays in
-  the rift exactly as it was, so others can still find it, and you can
-  even hire it again (and keep that one too, with another Wakestone).
-  For a pawn that is already a clone, or isn't an official rift pawn
-  (such as an online or story pawn), the Wakestone stays greyed out.
+- A Wakestone keeps a pawn. Give a hired pawn a Wakestone and use it
+  from the pawn's inventory: the pawn becomes your clone, with its own
+  rift id, and the Wakestone is used up. The original stays in the rift
+  exactly as it was, so others can still find it, and you can even hire
+  it again (and keep that one too, with another Wakestone). This works
+  for any hired pawn: official rift pawns, story pawns such as Rook, and
+  online pawns, whose copy becomes an offline pawn. For a pawn that is
+  already a clone, the Wakestone stays greyed out.
 - Clones remember. Each time the game saves, a hired clone's level, XP,
   stats, gear, learned and equipped skills, augments, vocation ranks,
   Discipline, inclination and bestiary knowledge are stored. When you
@@ -177,10 +178,11 @@ NOTES
   unavailable. Quitting without saving undoes the Wakestone too.
 - Right after the Wakestone, your favorites and history still point at
   the original pawn; find the clone with the level search.
-- Only official rift pawns can be cloned. Online pawns, story pawns and
-  pawns from other mods (such as pawnlib-offline's archive) level up
-  while in your party like any hired pawn, but a Wakestone can't keep
-  them.
+- A clone of an official rift pawn is rebuilt from the game's own
+  pawn data plus what it saved. Any other clone (a story or online pawn)
+  is rebuilt entirely from its file: name, looks, voice and everything
+  above. A copy of an online pawn carries no online information (its
+  creator, its online id), so it never goes back to its creator.
 - Up to 65,535 clones. Numbers are never reused, even after a clone's
   file is deleted.
 - Without realpawns the game can't build a clone, so clones in your

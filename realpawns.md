@@ -1031,3 +1031,61 @@ signatures; details are in the source comments and in pawnitems.md.
   key; every slot 2/3 pawn levels (with `pawn_progression`).
 - Log: `wakestone: slot N: 10LLIIII is now clone 1200nnnn, kept from
   the next save on`, then `capture: slot N: ... saved`.
+
+## Full clones: any hired pawn (2026-12-06)
+
+### Decisions (user)
+
+- A Wakestone keeps any hired pawn, not only official rift pawns. Story
+  pawns are not excluded (only Rook ever joins). The GOG build has no
+  online pawns; Steam support is planned.
+- Online pawns are copied as **offline** pawns: no online info (creator
+  name, online id), so nothing is ever sent back to the creator.
+- Planned: a Wakestone from the main pawn's bag saves a *copy* of the
+  main pawn (main pawn untouched; file written from the next save under
+  a new clone number). It never carries `mPawnType` (record `+0x13DC`,
+  hired into `param+0x7F4`, the "own main pawn" flag).
+
+### Research: the rift record is a whole saved pawn
+
+pawnlib-offline (`~/repos/pawnlib-offline`, `pawnconv*.{c,h}`) serves
+archived main pawns, which have no template: it synthesizes a record
+from any template (the game's own call) and overwrites pinned fields
+parsed from the `cSAVE_DATA_CMC` block, offsets verified in game. Its
+set adds to ours: name `+0x08` (25), nickname `+0x28` (u32), gender
+`+0x2C`, voice `+0x2D`, appearance `+0x2E` (39 u8, `mPersonality` ..
+`mBeardNo` in document order), `mInfoEx[2]` `+0x13B4` ({u32 type, f32
+value}). It doesn't write mJobExp/mJobNextExp/mJobPoint (we do).
+
+The hire copy `FUN_00446d40(EAX = slot idx, ECX = pBase; rec, ?)`
+shows that the 0x14E8 record is an in-memory `cSAVE_DATA_CMC`, in the
+save's order, and that everything a hired pawn has comes from it:
+
+| record | what | goes to |
+|---|---|---|
+| `+0x04..0x57` | `mEdit` | `FUN_007851e0(ESI = rec+4, ECX = pBase+0xAC234+idx*0x54)`: per-slot edit block |
+| `+0x58..0x67F` | `mParam` | `FUN_00446a70(rec+0x58, param, idx+1, ?)` + `FUN_004464a0(EDI = rec+0x58, ESI = param)` |
+| `+0x680` | dword | `param+0x7F0` |
+| `+0x684..0x13DB` | study, mInfo, mInfoEx, ... | `param+0x7F8` (0x356 dwords) |
+| `+0x13DC` | `mPawnType` | `param+0x7F4` (1 = own main pawn) |
+| `+0x13E0` | `mEmployGamePlayTime` | `param+0x1650` |
+| `+0x13E4..0x14E7` | `mOnlinePawnInfo` (key `+0x1478`) | `FUN_00778b00` → `param+0x1550` |
+
+So writing every lasting field over a valid record gives the whole
+pawn; the template only supplies the base. Left as the template's:
+`mOnlinePawnInfo` (except the key), `mPawnType`, transient status
+(mCStatus*, mCstmSkill*, mUseSceneTalk, quest-leave flags, mStatus),
+mGold / OnlinePoint, mPresentItem.
+
+### Implementation
+
+- `pawnxml`: optional `has_edit` (name bytes, nickname, gender, voice,
+  39 appearance bytes) and `has_incl_ex` (mInfoEx). Checked offline
+  against all 25 existing clone files (all parse with both).
+- `rift.c`: `overlay()` writes mEdit and mInfoEx. `clone_template()`:
+  origin `0x10LLIIII` → its own template (as before); any other origin
+  → template 0 of the saved level's bank, and only if the file had
+  mEdit. Log: `... (of 2xxxxxxx, own looks) ...`.
+- `store.c`: the header origin may be any key; `store_origin(key,
+  &origin)` returns found/not found (origin 0 is valid now).
+- `pawnuse.c`: the Wakestone is usable for any non-clone in slot 2/3.

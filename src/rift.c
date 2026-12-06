@@ -1,10 +1,14 @@
 /* rift: rift pawns that keep their progress, as clones.
  *
- * A Wakestone used on a hired official rift pawn (key 0x10LLIIII) makes it a
- * clone with its own key 0x1200nnnn (pawnuse.c, store.c); the vanilla pawn
- * is never touched.  A clone is
- * built like any rift pawn, from its origin's template at its own saved
- * level, and then gets its saved progress on top.
+ * A Wakestone used on a hired pawn makes it a clone with its own key
+ * 0x1200nnnn (pawnuse.c, store.c); the pawn it was made from is never
+ * touched.  A clone is built like any rift pawn, from a template at its own
+ * saved level, and then gets everything it saved on top: identity, looks
+ * and progress.  The template is its origin's for an official rift pawn
+ * (0x10LLIIII); any other pawn (a story pawn such as Rook, or an online
+ * pawn) gets the first template of its level's bank, which only provides
+ * a valid record to write over.  The record's online info (+0x13E4..,
+ * minus the key) is always the template's: a copy is an offline pawn.
  *
  * Detours (GOG VAs):
  *   FUN_0047a260(builder, list, items)  rift list builder.  Before: resync
@@ -33,6 +37,10 @@
 
 /* ---- 0x14E8 record offsets ---------------------------------------------- */
 #define R_NAME         0x008u   /* char[25]                   */
+#define R_NICKNAME     0x028u   /* u32                        */
+#define R_GENDER       0x02Cu   /* u8                         */
+#define R_VOICE        0x02Du   /* u8                         */
+#define R_APPEARANCE   0x02Eu   /* u8[39] mPersonality .. mBeardNo */
 #define R_LEVEL        0x05Cu   /* u8                         */
 #define R_JOB          0x05Du   /* u8                         */
 #define R_JOBLEVEL     0x05Eu   /* u8[10]                     */
@@ -59,6 +67,8 @@
 #define R_LOCALSTUDY   0xE40u   /* u32[322]                   */
 #define R_INFO         0x1348u  /* {u32 type, f32 value, u32 status}[9] */
 #define R_INFO_STRIDE  12u
+#define R_INFOEX       0x13B4u  /* {u32 type, f32 value}[2]   */
+#define R_INFOEX_STRIDE 8u
 
 /* ---- template banks (FUN_00792510 / FUN_00792610) ------------------------ */
 #define VA_BRACKETS    0x014EB954u  /* u8[33]: top level of each bank */
@@ -105,11 +115,10 @@ static int grant_innate(uint8_t *rec)
                         (const uint32_t*)(rec + R_SKILLLV2), NULL) > 0;
 }
 
-/* The template a vanilla key was made from, or NULL. */
-static void *origin_template(uint8_t *mgr, uint32_t origin)
+/* Template `idx` of the bank for level `lv`, or NULL. */
+static void *bank_template(uint8_t *mgr, uint32_t lv, uint32_t idx)
 {
     if (!mgr || mgr[MGR_OFF_READY] != 1) return NULL;
-    uint32_t lv = (origin >> 16) & 0xFF, idx = origin & 0xFFFF;
     const uint8_t *top = patch_va(VA_BRACKETS);
     int b = 0;
     while (b < BANKS && lv > top[b]) b++;
@@ -119,10 +128,29 @@ static void *origin_template(uint8_t *mgr, uint32_t origin)
     return (*(void***)(bank + BANK_OFF_LIST))[idx];
 }
 
+/* The template clone `c` is built from, or NULL.  *own = 1 when it is the
+ * origin's own (official rift pawn). */
+static void *clone_template(uint8_t *mgr, const struct rp_clone *c, int *own)
+{
+    *own = rp_key_vanilla(c->origin);
+    if (*own)
+        return bank_template(mgr, (c->origin >> 16) & 0xFF, c->origin & 0xFFFF);
+    /* no template of its own: everything that makes the pawn comes from
+     * its block, so that must have been read */
+    return c->pawn.has_edit ? bank_template(mgr, c->pawn.level, 0) : NULL;
+}
+
 /* Saved progress onto a record already built from the clone's template. */
 static void overlay(uint8_t *rec, const struct rp_clone *c)
 {
     const struct rp_pawn *p = &c->pawn;
+    if (p->has_edit) {
+        memcpy(rec + R_NAME,       p->name_raw,   RP_NAME);
+        memcpy(rec + R_NICKNAME,   &p->nickname,  4);
+        rec[R_GENDER] = p->gender;
+        rec[R_VOICE]  = p->voice;
+        memcpy(rec + R_APPEARANCE, p->appearance, RP_APPEARANCE);
+    }
     rec[R_LEVEL] = p->level;
     memcpy(rec + R_STATS,   p->stats,     sizeof p->stats);
     memcpy(rec + R_EXP,     &p->exp,      4);
@@ -161,26 +189,35 @@ static void overlay(uint8_t *rec, const struct rp_clone *c)
             memcpy(e + 4, &p->incl_value[i],  4);
             memcpy(e + 8, &p->incl_status[i], 4);
         }
+    if (p->has_incl_ex)
+        for (int i = 0; i < RP_INCL_EX; i++) {
+            uint8_t *e = rec + R_INFOEX + (uint32_t)i * R_INFOEX_STRIDE;
+            memcpy(e,     &p->incl_ex_type[i],  4);
+            memcpy(e + 4, &p->incl_ex_value[i], 4);
+        }
     memcpy(rec + REC_OFF_KEY, &c->key, 4);
 }
 
-/* Build clone `c` into `rec`: its origin's template at its saved level,
- * then its progress.  `where` NULL = quiet. */
+/* Build clone `c` into `rec`: a template at its saved level, then
+ * everything it saved.  `where` NULL = quiet. */
 static int build_clone(uint8_t *mgr, uint8_t *rec, const struct rp_clone *c,
                        const char *where)
 {
-    void *tmpl = origin_template(mgr, c->origin);
+    int own;
+    void *tmpl = clone_template(mgr, c, &own);
     if (!tmpl) {
-        patch_logf("%s: %08X '%s': no template for origin %08X, left as is",
-                   where ? where : "rift", c->key, c->pawn.name, c->origin);
+        patch_logf("%s: %08X '%s': no template for origin %08X%s, left as is",
+                   where ? where : "rift", c->key, c->pawn.name, c->origin,
+                   own || c->pawn.has_edit ? "" : " (its file lacks mEdit)");
         return 0;
     }
     ((synth_fn)patch_va(VA_SYNTH))(mgr, rec, tmpl, c->pawn.level);
     overlay(rec, c);
     if (where) {
         const struct rp_pawn *p = &c->pawn;
-        patch_logf("%s: clone %08X '%s' lv %u (of %08X): voc %u rank %u, DP %d",
-                   where, c->key, p->name, p->level, c->origin, p->job,
+        patch_logf("%s: clone %08X '%s' lv %u (of %08X%s): voc %u rank %u, DP %d",
+                   where, c->key, p->name, p->level, c->origin,
+                   own ? "" : ", own looks", p->job,
                    p->job < RP_JOBS ? p->job_level[p->job] : 0, p->job_point);
     }
     return 1;

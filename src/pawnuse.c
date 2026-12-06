@@ -26,9 +26,9 @@
  * makes them act on the carrier.
  *
  * Wakestone (item 151): never usable in vanilla (no use-kind bits).  In a
- * support pawn's bag it is usable while that pawn is an official rift pawn
- * (key 0x10LLIIII) and persist is on; Use makes the pawn a clone, which the
- * save hook then keeps (store.c).  The Use path needs no change for it:
+ * support pawn's bag it is usable while that pawn isn't a clone yet (any
+ * pawn: rift, story, online) and persist is on; Use makes the pawn a
+ * clone, which the save hook then keeps (store.c).  The Use path needs no change for it:
  * FUN_00b747f0 runs the effect on the owner's actor and then removes one
  * from the owner's bag (FUN_0045edf0) for any item that isn't held.
  *
@@ -182,22 +182,18 @@ static int wakestone_check(uint8_t *item, int owner, const char **why)
     if ((*why = pawn_refusal(owner)) != NULL)          return RC_NOW;
     uint32_t key = *slot_key(owner);
     if (rp_key_clone(key))                             { *why = "already kept"; return RC_NO; }
-    if (!rp_key_vanilla(key))                          { *why = "not an official rift pawn"; return RC_NO; }
     return RC_OK;
 }
 
-/* The pawn in `slot` becomes a clone of its rift key.  Its file is
+/* The pawn in `slot` becomes a clone of its key (any pawn: rift, story,
+ * online).  Its file is
  * written by the next save (store_capture_save). */
 static void wakestone_convert(int slot)
 {
     uint32_t *k = slot_key(slot);
     if (!k) return;
     uint32_t key = *k;
-    if (!rp_key_vanilla(key)) {
-        patch_logf("wakestone: slot %d: %08X is not an official rift pawn, "
-                   "not converted", slot, key);
-        return;
-    }
+    if (rp_key_clone(key)) return;
     uint32_t nk = store_new_clone(key);
     if (!nk) {
         patch_logf("wakestone: slot %d: %08X: no clone number, not converted",

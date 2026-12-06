@@ -24,6 +24,9 @@
 #define RP_STUDY_UNIQ  116
 #define RP_INCL        9      /* inclinations, mInfo[ INFO_TYPE_* ]    */
 #define RP_STATS       10     /* mHp .. mBasicMgcDefend                 */
+#define RP_NAME        25     /* (u8*)mNameStr                          */
+#define RP_APPEARANCE  39     /* mPersonality .. mBeardNo, all u8       */
+#define RP_INCL_EX     2      /* mInfoEx[ INFO_TYPE_EX_* ]              */
 
 struct rp_gear {
     int16_t  item_no;         /* -1 = empty */
@@ -67,6 +70,19 @@ struct rp_pawn {
     uint32_t incl_type[RP_INCL];
     float    incl_value[RP_INCL];
     uint32_t incl_status[RP_INCL];  /* 2 dominant, 1 active, 0 inactive */
+
+    /* optional: identity and looks (mEdit), needed to rebuild a pawn that
+     * has no rift template */
+    uint8_t  has_edit;
+    uint8_t  name_raw[RP_NAME];
+    uint32_t nickname;
+    uint8_t  gender, voice;
+    uint8_t  appearance[RP_APPEARANCE];
+
+    /* optional: mInfoEx (talk, skill use) */
+    uint8_t  has_incl_ex;
+    uint32_t incl_ex_type[RP_INCL_EX];
+    float    incl_ex_value[RP_INCL_EX];
 };
 
 /* Key families (mRomPawnUniqueID):

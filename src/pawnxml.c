@@ -229,11 +229,35 @@ int rp_parse_cmc(const char *xml, size_t len, struct rp_pawn *out)
     out->key = (uint32_t)v;
 
     xspan edit, prm;
-    if (scope_class(cmc, "mEdit", "cSAVE_DATA_EDIT", &edit) == 0) {
-        uint8_t nm[25];
-        if (get_array(edit, "(u8*)mNameStr", E_U8, 25, nm) == 0) {
-            memcpy(out->name, nm, 25);
-            out->name[25] = 0;
+    if (scope_class(cmc, "mEdit", "cSAVE_DATA_EDIT", &edit) == 0 &&
+        get_array(edit, "(u8*)mNameStr", E_U8, RP_NAME, out->name_raw) == 0) {
+        memcpy(out->name, out->name_raw, RP_NAME);
+        out->name[RP_NAME] = 0;
+        static const char *const APPR[RP_APPEARANCE] = {
+            "mPersonality", "mFaceBase", "mFaceEye", "mFaceEyebrow",
+            "mFaceNose", "mFaceMouth", "mFaceEar", "mOfsXFaceEye",
+            "mOfsYFaceEye", "mOfsXFaceEyebrow", "mOfsYFaceEyebrow",
+            "mOfsYFaceNose", "mOfsYFaceMouth", "mOfsYFaceEar", "mOfsZFaceEar",
+            "mSclFaceEye", "mSclFaceNose", "mBodySlender", "mBodyMuscle",
+            "mBustScale", "mHumanBodyAll", "mHumanHead", "mHumanBody",
+            "mHumanArm", "mHumanLeg", "mMovement", "mPosture",
+            "mWrinkleFace", "mMakeupFace", "mScarNo", "mColorHair",
+            "mColorEyeR", "mColorEyeL", "mColorBody", "mColorBeard",
+            "mColorEyebrow", "mColorMakeup", "mHairNo", "mBeardNo" };
+        long long g, nn, vc;
+        int ok = get_scalar(edit, "mGender", &g) == 0 &&
+                 get_scalar(edit, "mNickname", &nn) == 0 &&
+                 get_scalar(edit, "mVoice", &vc) == 0;
+        for (int i = 0; ok && i < RP_APPEARANCE; i++) {
+            long long a;
+            ok = get_scalar(edit, APPR[i], &a) == 0;
+            if (ok) out->appearance[i] = (uint8_t)a;
+        }
+        if (ok) {
+            out->gender   = (uint8_t)g;
+            out->nickname = (uint32_t)nn;
+            out->voice    = (uint8_t)vc;
+            out->has_edit = 1;
         }
     }
     if (scope_class(cmc, "mParam", "cSAVE_DATA_PARAM", &prm)) return -4;
@@ -300,6 +324,19 @@ int rp_parse_cmc(const char *xml, size_t len, struct rp_pawn *out)
         }
     }
     out->has_incl = (uint8_t)ok;
+
+    static const char *const INCLX[RP_INCL_EX] = { "TALK", "SKILL_USE" };
+    ok = 1;
+    for (int i = 0; ok && i < RP_INCL_EX; i++) {
+        char nm[64];
+        long long t;
+        snprintf(nm, sizeof nm, "mInfoEx[ INFO_TYPE_EX_%s ].mInfoType", INCLX[i]);
+        ok = get_scalar(cmc, nm, &t) == 0;
+        snprintf(nm, sizeof nm, "mInfoEx[ INFO_TYPE_EX_%s ].mValue", INCLX[i]);
+        ok = ok && get_scalar_f(cmc, nm, &out->incl_ex_value[i]) == 0;
+        if (ok) out->incl_ex_type[i] = (uint32_t)t;
+    }
+    out->has_incl_ex = (uint8_t)ok;
     return 0;
 }
 

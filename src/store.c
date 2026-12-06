@@ -156,8 +156,7 @@ static int load_clone(const char *path, uint32_t key, struct rp_clone *out)
     if (read_file(path, &buf, &len) != 0) return -100;
     unsigned origin = 0;
     int rc = 0;
-    if (sscanf(buf, "<!-- realpawns clone of %8x -->", &origin) != 1 ||
-        !rp_key_vanilla(origin))
+    if (sscanf(buf, "<!-- realpawns clone of %8x -->", &origin) != 1)
         rc = -103;
     if (rc == 0) rc = rp_parse_cmc(buf, len, &out->pawn);
     free(buf);
@@ -278,12 +277,12 @@ const struct rp_clone *store_get(uint32_t key)
     return e ? &e->c : NULL;
 }
 
-uint32_t store_origin(uint32_t key)
+int store_origin(uint32_t key, uint32_t *origin)
 {
     const struct rp_clone *c = store_get(key);
-    if (c) return c->origin;
+    if (c) { *origin = c->origin; return 1; }
     for (int i = 0; i < g_npending; i++)
-        if (g_pending[i].key == key) return g_pending[i].origin;
+        if (g_pending[i].key == key) { *origin = g_pending[i].origin; return 1; }
     return 0;
 }
 
@@ -388,8 +387,7 @@ static int capture_slot(int slot, const char *blk, size_t blen)
         return 0;
     } else if (rp_key_clone(key)) {
         c.key = key;
-        c.origin = store_origin(key);
-        if (!c.origin) {
+        if (!store_origin(key, &c.origin)) {
             patch_logf("capture: slot %d: '%s' %08X: origin unknown (file "
                        "deleted?), not saved", slot, c.pawn.name, key);
             return 0;
