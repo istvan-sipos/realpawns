@@ -5,25 +5,33 @@ A rift pawn progression mod for Dragon's Dogma: Dark Arisen.
 
 Pawns you hire from the rift normally stay as they were made: they earn
 no Discipline, you can't teach them skills, and whatever you change on
-them is gone the next time you hire them. realpawns turns every official
-offline pawn you hire into your own copy of that pawn, which grows while
-it travels with you, levels up, and remembers all of it.
+them is gone the next time you hire them. With realpawns every pawn you
+hire grows while it travels with you and levels up. The ones you want to
+keep, you give a Wakestone: the official offline pawn becomes your own
+copy, which remembers all of it.
 
 
 FEATURES
 --------
 
-- Hired pawns become yours. Hiring an official rift pawn makes a clone
-  of it with its own rift id. The original stays in the rift exactly as
-  it was, so others can still find it, and you can even hire it again
-  (which makes another clone).
+- Hired pawns grow. Every pawn you hire earns XP and Discipline and
+  levels up while it is in your party. It keeps that for as long as it
+  stays; once it leaves (dismissed, or lost after dying), hiring it again
+  brings back the pawn as the rift made it.
+- A Wakestone keeps a pawn. Give a hired official rift pawn a Wakestone
+  and use it from the pawn's inventory: the pawn becomes your clone, with
+  its own rift id, and the Wakestone is used up. The original stays in
+  the rift exactly as it was, so others can still find it, and you can
+  even hire it again (and keep that one too, with another Wakestone).
+  For a pawn that is already a clone, or isn't an official rift pawn
+  (such as an online or story pawn), the Wakestone stays greyed out.
 - Clones remember. Each time the game saves, a hired clone's level, XP,
   stats, gear, learned and equipped skills, augments, vocation ranks,
   Discipline, inclination and bestiary knowledge are stored. When you
   meet it again, in the level search, your favorites, your history or
   the rift's own selection, it has all of that. That holds in a new
   playthrough too, and across save files.
-- Clones level up. Hired clones gain XP the way your main pawn does:
+- Pawns level up. Hired pawns gain XP the way your main pawn does:
   quickly while they are behind you, slowly or not at all once they are
   far ahead. Their stats grow with their current vocation, as the main
   pawn's do.
@@ -141,11 +149,12 @@ are always on.
                            ; or append
 
     [features]
-    persist = 1            ; hired clones' progress is saved for rehire
+    persist = 1            ; clones' progress is saved for rehire
     pawn_progression = 1   ; Discipline, leveling, skill tabs and
                            ; vocation change for support pawns
     pawn_items = 1         ; items (and elixirs) usable from any pawn's
-                           ; inventory, on that pawn
+                           ; inventory, on that pawn; the Wakestone
+                           ; (needs persist too)
     pawn_gear = 1          ; keep unequipped gear, equip restricted and
                            ; upgraded gear, Barroch's upgrade pages
 
@@ -157,17 +166,21 @@ restricted items.
 NOTES
 -----
 
-- persist = 0 still makes a clone on every hire, and it still earns
-  Discipline and levels up, but only for as long as it is in your party.
-  Nothing is written to the realpawns folder, so once it leaves it can't
-  be hired again. Clones saved earlier still show up in the rift as they
-  were saved, and their files aren't updated.
+- persist = 0: the Wakestone stays greyed out and nothing is written to
+  the realpawns folder. Hired pawns still earn Discipline and level up
+  while they are in your party. Clones saved earlier still show up in the
+  rift as they were saved, and their files aren't updated.
 - Progress is stored when the game saves. A clone you dismiss before
-  the next save forgets what it learned since the last one; one you
-  hire and dismiss before any save is never stored at all.
-- Only official rift pawns are cloned. Story pawns stay as the game made
-  them (no XP, nothing stored), and pawns from other mods (such as
-  pawnlib-offline's archive) are left alone. Neither gains levels.
+  the next save forgets what it learned since the last one. Save after
+  using a Wakestone: a pawn you make a clone of and dismiss before the
+  next save is never stored at all, and the rift shows it as
+  unavailable. Quitting without saving undoes the Wakestone too.
+- Right after the Wakestone, your favorites and history still point at
+  the original pawn; find the clone with the level search.
+- Only official rift pawns can be cloned. Online pawns, story pawns and
+  pawns from other mods (such as pawnlib-offline's archive) level up
+  while in your party like any hired pawn, but a Wakestone can't keep
+  them.
 - Up to 65,535 clones. Numbers are never reused, even after a clone's
   file is deleted.
 - Without realpawns the game can't build a clone, so clones in your
@@ -175,9 +188,10 @@ NOTES
   as it is: the save holds all of it.
 - Upgrading from realpawns 1.2 or older: the old files in the
   realpawns folder (named 10xxxxxx.xml / 2xxxxxxx.xml) are no longer
-  used and can be deleted. A rift pawn already in your party becomes
-  a clone at the next save; save once more afterwards so the save file
-  carries its new id too.
+  used and can be deleted. A rift pawn already in your party stays a
+  rift pawn until you give it a Wakestone.
+- Upgrading from realpawns 1.4 or older: hiring no longer makes a clone.
+  Clones you already have stay clones and are still saved.
 - Vocation change: the pawn tab lists the pawns that are present (not
   dead or away): the main pawn first, then the support pawns, slot 2
   before slot 3. The tab shows the name of the pawn you are on, and its
@@ -223,13 +237,13 @@ Source layout:
     src/savehook.c    save-write hook (captures hired pawns)
     src/pawnxml.c     reads a pawn's progress from the save data
     src/store.c       the realpawns\ folder: one file per clone
-    src/rift.c        clones: made on hire, rebuilt in rift lists
-    src/discipline.c  Discipline for support pawns, XP for clones
+    src/rift.c        clones rebuilt in rift lists
+    src/discipline.c  Discipline and XP for support pawns
     src/skilltabs.c   support pawn tabs on the inn skill screen
     src/innate.c      vocation starting skills
     src/vocation.c    vocation change for support pawns
     src/inclination.c inclination elixirs act on the pawn carrying them
-    src/pawnuse.c     Use for items in any pawn's inventory
+    src/pawnuse.c     Use for items in any pawn's inventory, Wakestone
     src/unequip.c     keep gear unequipped from support pawns
     src/restrict.c    equip / give / withdraw restrictions
 

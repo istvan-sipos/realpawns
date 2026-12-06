@@ -6,9 +6,12 @@
  * the pawn, specialty arrows readied by the pawn (if it holds a bow).
  * Arisen-only quest / DLC items stay greyed out.  With `elixirs` set the
  * inclination elixirs are answered by inclination.c (its effect patch
- * must be in place); otherwise they stay greyed out too. */
+ * must be in place); otherwise they stay greyed out too.  With `wakestone`
+ * set (persist on) a Wakestone in a support pawn's bag makes that official
+ * rift pawn a clone, kept from the next save on. */
 
-/* Returns 1 when the menu gate patch is in place. */
-int pawnuse_install(int elixirs);
+/* Returns 1 when the menu gate patch (and with `wakestone`, its effect
+ * hook) is in place. */
+int pawnuse_install(int elixirs, int wakestone);
 
 #endif

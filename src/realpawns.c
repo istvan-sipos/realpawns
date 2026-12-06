@@ -104,8 +104,8 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID reserved)
 
         rp_innate_enabled = innate_init() > 0;
 
-        /* clones are always made; persist only decides whether the save
-         * hook writes their files (read back either way) */
+        /* clones (made with a Wakestone, pawnuse.c) are always read back;
+         * persist decides whether the save hook writes their files */
         store_init(g_dir);
         int ok_r = rift_install();
         int ok_s = savehook_install(on_save_written);
@@ -115,7 +115,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID reserved)
                    "off in realpawns.ini (clone files are read, not written)");
 
         if (g_progression) {
-            /* Discipline, and XP for clones; skill tabs; vocation change */
+            /* Discipline and XP for support pawns; skill tabs; vocation change */
             int ok_d = discipline_install();
             int ok_t = skilltabs_install();
             int ok_v = vocation_install();
@@ -129,7 +129,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID reserved)
             /* the elixir effect patch first: the gate only lets elixirs
              * through when it is in place */
             int ok_i = inclination_install();
-            int ok_u = pawnuse_install(ok_i);
+            int ok_u = pawnuse_install(ok_i, g_persist);
             patch_logf("pawn items: %s", ok_i && ok_u ? "ready" :
                        "one or more patches NOT installed (see above)");
         } else {

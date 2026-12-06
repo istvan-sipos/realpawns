@@ -964,3 +964,70 @@ signatures; details are in the source comments and in pawnitems.md.
   1.2.0 elixirs depended on pawnitems.
 - Not compatible with pawnitems.dll loaded too, by decision: no module
   check; the second loader's signature checks fail and it logs that.
+
+## Wakestone: keep a pawn on request (2026-12-06)
+
+### Design (agreed with the user)
+
+- Hiring no longer makes a clone. Every hired pawn (slots 2/3, any key)
+  earns XP with the main-pawn formula and levels up. The game's save
+  holds the full `cSAVE_DATA_CMC` of party slots, so the progress lasts
+  while the pawn stays in the party. Once it leaves, only its key
+  remains (history/favorites), and the rift rebuilds a `0x10LLIIII` key
+  from its template at level LL: the original state.
+- Using a Wakestone from a support pawn's bag makes an official rift
+  pawn (`0x10…`) a clone (`0x1200nnnn`), consuming the Wakestone. From
+  then on every save writes its file, as for 1.3/1.4 clones. A clone
+  hired again stays a clone.
+- Greyed out for clones ("already kept"), non-official keys (online,
+  story, pawnlib), the main pawn, and with `persist = 0` (without the
+  file the origin is lost after a restart, and the clone could never be
+  saved).
+- Future (user's wish): full support for online/story pawns. That needs
+  the store to rebuild the whole record (appearance, name, voice, ...),
+  not template + progress; pawnlib's `nora_pawn_to_record` does that.
+- The game saves before the rift opens, and pawns don't change inside
+  it, so the rift only ever sees saved state.
+
+### Research
+
+- Item number: the game's own number is **151** (`0x97`), read from
+  `item+0x10` of the Wakestone in a pawn's bag. The user knows it as
+  152; the mismatch is to be checked later (`ITEM_WAKESTONE` in
+  `pawnuse.c`).
+- Def flags `0x00030483` / `0x00000000`: use kind (`+0x38` bits 12..14)
+  is 0, so the gate answers 1 ("not usable") for everyone. Bits
+  `0x30000` (in `0x78000`) would make `FUN_0066b230` open a screen, but
+  only for the Arisen's bag (`0x0066B399` tests owner first).
+- No Wakestone case in the gate `FUN_00460cb0`, the Use action
+  `FUN_0066b230`, the dispatcher `FUN_00b747f0` or the effect
+  `FUN_00b74e40`. Respawn and the dead-NPC option run elsewhere.
+- `FUN_00b747f0` with use kind 0: effect on the owner's actor (vtable
+  `+0x2DC` = `FUN_00b74e40(item, flag)`, thiscall, `RET 8`), optionally
+  the same effect on the others (`actor+0x3EF8 & 4`, skipping the
+  owner), then for any non-held item except `0x6BC`:
+  `FUN_0045edf0(EDI = owner; itemNo, 1, 0)` at `0x00B74CB4` removes one
+  from the owner's bag. So consumption needs no code.
+- Live rekey: writing a party slot's `param+0x15E4` was proven by the
+  1.3.0 save-time conversion (now removed). Doing it at Use time means
+  the next save already carries the clone key. Quitting without saving
+  undoes it; only the clone number is burned.
+
+### Implementation
+
+- `pawnuse.c`:
+  - gate: item 151 goes to `wakestone_check` (owner 2/3, not busy,
+    persist, `pawn_refusal`, key vanilla) instead of `pawn_check`.
+  - W `0x00B74E40` detour (5 bytes, sig
+    `83 EC 14 53 55 8B 6C 24 20 8B D9`): a Wakestone whose bag owner
+    (`item+0x14`) is 1..3 skips the effect (`RET 8`), and when the actor
+    is the owner's own, `store_new_clone(key)` + `param+0x15E4 = clone`.
+    Installed only with `persist` (`pawnuse_install(elixirs, persist)`).
+- `rift.c`: the hire detour only logs (key, "clone, kept" / "a
+  Wakestone keeps it").
+- `store.c`: capture skips `0x10…` keys (log: "rift pawn, not kept");
+  the rekey of the saved block is gone. `store_forget` is internal.
+- `discipline.c`: patch C and `support_xp` no longer check for a clone
+  key; every slot 2/3 pawn levels (with `pawn_progression`).
+- Log: `wakestone: slot N: 10LLIIII is now clone 1200nnnn, kept from
+  the next save on`, then `capture: slot N: ... saved`.

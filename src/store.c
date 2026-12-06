@@ -327,7 +327,7 @@ uint32_t store_new_clone(uint32_t origin)
     return key;
 }
 
-void store_forget(uint32_t key)
+static void store_forget(uint32_t key)
 {
     for (int i = 0; i < g_npending; i++)
         if (g_pending[i].key == key) {
@@ -350,28 +350,6 @@ int store_clones_of(uint32_t origin, uint32_t *keys, int max)
 int store_count(void)
 {
     return g_count;
-}
-
-/* Copy of `blk` with mRomPawnUniqueID set to `key`.  Caller frees. */
-static char *rekey_block(const char *blk, size_t len, uint32_t key, size_t *out_len)
-{
-    static const char tag[] = "name=\"mRomPawnUniqueID\" value=\"";
-    const char *end = blk + len, *v = NULL;
-    for (const char *p = blk; p + sizeof tag - 1 <= end; p++)
-        if (*p == 'n' && memcmp(p, tag, sizeof tag - 1) == 0) { v = p + sizeof tag - 1; break; }
-    if (!v) return NULL;
-    const char *q = memchr(v, '"', (size_t)(end - v));
-    if (!q) return NULL;
-    char num[16];
-    int nl = _snprintf(num, sizeof num, "%u", key);
-    size_t n = (size_t)(v - blk) + (size_t)nl + (size_t)(end - q);
-    char *o = malloc(n);
-    if (!o) return NULL;
-    memcpy(o, blk, (size_t)(v - blk));
-    memcpy(o + (v - blk), num, (size_t)nl);
-    memcpy(o + (v - blk) + nl, q, (size_t)(end - q));
-    *out_len = n;
-    return o;
 }
 
 static void log_capture(int slot, const struct rp_clone *c, const char *what)
@@ -403,35 +381,11 @@ static int capture_slot(int slot, const char *blk, size_t blen)
         return 0;
     }
     uint32_t key = c.pawn.key;
-    char *owned = NULL;
-    const char *what = "saved";
 
     if (rp_key_vanilla(key)) {
-        /* hired before clones existed: becomes a clone now.  The live party
-         * slot takes the new key, so the next save carries it. */
-        uint8_t *b = game_pbase();
-        uint32_t *live = b ? (uint32_t*)(b + PARTY_PARAM_BASE +
-                         (uint32_t)slot * PARTY_PARAM_STRIDE + PARAM_OFF_KEY) : NULL;
-        if (!live || *live != key) {
-            patch_logf("capture: slot %d: '%s' %08X: party slot doesn't match, "
-                       "not converted", slot, c.pawn.name, key);
-            return 0;
-        }
-        uint32_t nk = store_new_clone(key);
-        if (!nk) return 0;
-        size_t nlen;
-        owned = rekey_block(blk, blen, nk, &nlen);
-        if (!owned) {
-            store_forget(nk);
-            patch_logf("capture: slot %d: cannot rewrite the key", slot);
-            return 0;
-        }
-        *live = nk;
-        c.origin = key;
-        c.key = c.pawn.key = nk;
-        blk = owned;
-        blen = nlen;
-        what = "converted to a clone and saved";
+        patch_logf("capture: slot %d: '%s' %08X: rift pawn, not kept (a "
+                   "Wakestone makes it a clone)", slot, c.pawn.name, key);
+        return 0;
     } else if (rp_key_clone(key)) {
         c.key = key;
         c.origin = store_origin(key);
@@ -448,7 +402,6 @@ static int capture_slot(int slot, const char *blk, size_t blen)
     if (c.pawn.level < 1 || c.pawn.level > 200) {
         patch_logf("capture: slot %d: '%s' %08X: level %u, not saved",
                    slot, c.pawn.name, c.key, c.pawn.level);
-        free(owned);
         return 0;
     }
 
@@ -457,10 +410,8 @@ static int capture_slot(int slot, const char *blk, size_t blen)
     int hl = _snprintf(hdr, sizeof hdr, k_header_fmt, c.origin);
     if (write_file(path, hdr, (size_t)hl, blk, blen) != 0) {
         patch_logf("capture: slot %d: cannot write %s", slot, path);
-        free(owned);
         return 0;
     }
-    free(owned);
 
     WIN32_FILE_ATTRIBUTE_DATA fa;
     int have_fa = GetFileAttributesExA(path, GetFileExInfoStandard, &fa);
@@ -476,7 +427,7 @@ static int capture_slot(int slot, const char *blk, size_t blen)
     }
     LeaveCriticalSection(&g_lock);
     store_forget(c.key);
-    log_capture(slot, &c, what);
+    log_capture(slot, &c, "saved");
     return 1;
 }
 

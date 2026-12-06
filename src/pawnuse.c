@@ -25,6 +25,18 @@
  * Elixirs go to inclination_usable(), whose effect patch (inclination.c)
  * makes them act on the carrier.
  *
+ * Wakestone (item 151): never usable in vanilla (no use-kind bits).  In a
+ * support pawn's bag it is usable while that pawn is an official rift pawn
+ * (key 0x10LLIIII) and persist is on; Use makes the pawn a clone, which the
+ * save hook then keeps (store.c).  The Use path needs no change for it:
+ * FUN_00b747f0 runs the effect on the owner's actor and then removes one
+ * from the owner's bag (FUN_0045edf0) for any item that isn't held.
+ *
+ *   W  0x00B74E40  item effect on an actor (thiscall: ECX = actor; item,
+ *                  flag; RET 8), detoured: a Wakestone from a party
+ *                  pawn's bag converts the pawn (when the actor is the
+ *                  owner's) and skips the effect, so nothing else plays.
+ *
  * See realpawns.md, "Items from any pawn's inventory". */
 
 #include <windows.h>
@@ -33,10 +45,15 @@
 #include "inclination.h"
 #include "game.h"
 #include "patch.h"
+#include "pawnxml.h"
+#include "store.h"
 
 #define VA_ACTORS_PTR  0x018DB4CCu
 #define VA_GATE        0x00460CB0u
 #define VA_CAN_USE     0x00441FA0u   /* EDX = itemNo -> AL               */
+#define VA_EFFECT      0x00B74E40u   /* actor vtable +0x2DC              */
+
+#define ITEM_WAKESTONE 151
 
 #define A_LIVE         0x1D0Cu       /* u32, > 0 while active            */
 #define A_HP           0x1D18u       /* -> -> +8 f32 HP                  */
@@ -46,12 +63,13 @@
 #define D_FLAGS        0x38u         /* item def flags                   */
 #define D_FLAGS2       0x58u
 #define I_FLAGS        0x20u         /* item instance flags              */
+#define I_OWNER        0x14u         /* s8 bag owner                     */
 
 /* FUN_00460cb0 answers */
 enum { RC_OK = 0, RC_NO = 1, RC_BUSY = 2, RC_WEAPON = 3, RC_NOW = 4, RC_BAG = 5 };
 
-void *rp_pu_fn_can_use, *rp_pu_res_gate;
-static int g_elixirs;
+void *rp_pu_fn_can_use, *rp_pu_res_gate, *rp_pu_tr_effect;
+static int g_elixirs, g_wakestone;
 
 /* ---- game calls ------------------------------------------------------- */
 
@@ -148,6 +166,80 @@ static int pawn_check(uint8_t *item, int owner, const char **why)
     return RC_OK;
 }
 
+/* ---- wakestone ---------------------------------------------------------- */
+
+static uint32_t *slot_key(int slot)
+{
+    uint8_t *p = slot_param(slot);
+    return p ? (uint32_t*)(p + PARAM_OFF_KEY) : NULL;
+}
+
+static int wakestone_check(uint8_t *item, int owner, const char **why)
+{
+    if (owner != 2 && owner != 3)                      { *why = "main pawn is always kept"; return RC_NO; }
+    if ((*(uint32_t*)(item + I_FLAGS) >> 8) & 1)       { *why = "item busy"; return RC_BUSY; }
+    if (!g_wakestone)                                  { *why = "persist is off"; return RC_NO; }
+    if ((*why = pawn_refusal(owner)) != NULL)          return RC_NOW;
+    uint32_t key = *slot_key(owner);
+    if (rp_key_clone(key))                             { *why = "already kept"; return RC_NO; }
+    if (!rp_key_vanilla(key))                          { *why = "not an official rift pawn"; return RC_NO; }
+    return RC_OK;
+}
+
+/* The pawn in `slot` becomes a clone of its rift key.  Its file is
+ * written by the next save (store_capture_save). */
+static void wakestone_convert(int slot)
+{
+    uint32_t *k = slot_key(slot);
+    if (!k) return;
+    uint32_t key = *k;
+    if (!rp_key_vanilla(key)) {
+        patch_logf("wakestone: slot %d: %08X is not an official rift pawn, "
+                   "not converted", slot, key);
+        return;
+    }
+    uint32_t nk = store_new_clone(key);
+    if (!nk) {
+        patch_logf("wakestone: slot %d: %08X: no clone number, not converted",
+                   slot, key);
+        return;
+    }
+    *k = nk;
+    patch_logf("wakestone: slot %d: %08X is now clone %08X, kept from the "
+               "next save on", slot, key, nk);
+}
+
+/* Effect of `item` on `actor`: 1 = handled here (skip the game's). */
+__attribute__((used))
+static int __cdecl wake_effect(uint8_t *item, uint8_t *actor)
+{
+    if (!item || *(int16_t*)(item + 0x10) != ITEM_WAKESTONE) return 0;
+    int owner = *(int8_t*)(item + I_OWNER);
+    if (owner < 1 || owner > 3) return 0;
+    /* FUN_00b747f0 may share an effect with the rest of the party; only
+     * the owner's own call converts */
+    if (actor && actor == party_actor(owner)) wakestone_convert(owner);
+    return 1;
+}
+
+/* Entry of FUN_00b74e40, replacing SUB ESP,0x14; PUSH EBX; PUSH EBP. */
+__attribute__((naked, used)) static void effect_shim(void)
+{
+    __asm__ (
+        "pushl  %ecx                   \n"   /* keep the actor */
+        "pushl  %ecx                   \n"   /* arg: actor */
+        "pushl  12(%esp)               \n"   /* arg: item */
+        "call   _wake_effect           \n"
+        "addl   $8, %esp               \n"
+        "popl   %ecx                   \n"
+        "testl  %eax, %eax             \n"
+        "jnz    1f                     \n"
+        "jmp    *_rp_pu_tr_effect      \n"
+        "1:                            \n"
+        "ret    $8                     \n"
+    );
+}
+
 /* Last answer logged per bag owner, so the menu redraw doesn't spam. */
 static int g_last_item[4], g_last_rc[4] = { -1, -1, -1, -1 };
 
@@ -160,7 +252,8 @@ static int __cdecl pawn_usable(uint8_t *item, int owner)
     if (!*(uint8_t**)(item + 4)) return RC_NO;
 
     const char *why = NULL;
-    int rc = pawn_check(item, owner, &why);
+    int rc = no == ITEM_WAKESTONE ? wakestone_check(item, owner, &why)
+                                  : pawn_check(item, owner, &why);
     if (g_last_item[owner] != no || g_last_rc[owner] != rc) {
         const uint8_t *def = *(uint8_t* const*)(item + 4);
         patch_logf("pawn items: slot %d: item %d %s%s%s (flags %08X/%08X)",
@@ -196,7 +289,7 @@ __attribute__((naked, used)) static void gate_shim(void)
 
 /* ---- install ---------------------------------------------------------- */
 
-int pawnuse_install(int elixirs)
+int pawnuse_install(int elixirs, int wakestone)
 {
     g_elixirs = elixirs;
     rp_pu_fn_can_use = patch_va(VA_CAN_USE);
@@ -215,8 +308,19 @@ int pawnuse_install(int elixirs)
         !patch_check("pawn items: gate (0x00460CB0)", VA_GATE, k_gate, sizeof k_gate))
         return 0;
 
+    /* SUB ESP,0x14; PUSH EBX; PUSH EBP | MOV EBP,[ESP+0x20]; MOV EBX,ECX */
+    static const uint8_t k_effect[] = {
+        0x83, 0xEC, 0x14, 0x53, 0x55, 0x8B, 0x6C, 0x24, 0x20, 0x8B, 0xD9 };
+    if (wakestone) {
+        /* before the gate, so a usable Wakestone always has its effect */
+        rp_pu_tr_effect = patch_detour("pawn items: wakestone (0x00B74E40)",
+                                       VA_EFFECT, k_effect, sizeof k_effect, 5,
+                                       (const void*)effect_shim);
+        g_wakestone = rp_pu_tr_effect != NULL;
+    }
+
     uint8_t m[5] = { 0xE9 };
     *(int32_t*)(m + 1) = (int32_t)((uint8_t*)gate_shim - (patch_va(VA_GATE) + 5));
     return patch_bytes("pawn items: gate (0x00460CB0)", VA_GATE, k_gate, sizeof k_gate,
-                       0, m, sizeof m);
+                       0, m, sizeof m) && (!wakestone || g_wakestone);
 }

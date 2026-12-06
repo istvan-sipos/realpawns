@@ -10,13 +10,13 @@
  *                 then carry on with the original 10% banking.
  *   B 0x007803B5  JNZ that returns unless param+0x7F4 == 1 (main pawn):
  *                 NOPed.  The only caller is FUN_00442f20.
- *   C 0x0078040B  ADD [EDI+0x2C4],ECX (the XP add): skipped when the
- *                 param's party slot (+0x008) is 2 or 3, unless the pawn is
- *                 a realpawns clone (key +0x15E4 = 0x1200nnnn) and leveling
- *                 is on.  Other support pawns never level up: their level
- *                 would be lost on the next load.
+ *   C 0x0078040B  ADD [EDI+0x2C4],ECX (the XP add): skipped for party
+ *                 slots 2/3 (+0x008) when leveling is off.  The game's
+ *                 save holds a hired pawn's level; it only lasts while the
+ *                 pawn stays in the party, unless it is a clone (store.c).
  *
- * Clones get the XP the main pawn would get (slot 1 case of FUN_00442f20):
+ * Support pawns get the XP the main pawn would get (slot 1 case of
+ * FUN_00442f20):
  *   xp + (ArisenTotal - PawnTotal) * rate * 0.01, at least 0,
  * where Total = FUN_00b597b0(level) + exp and rate comes from the object
  * at pBase+0xB8754 (vtable +0x3C).  Pawns behind the Arisen catch up;
@@ -32,7 +32,6 @@
 #include "discipline.h"
 #include "game.h"
 #include "patch.h"
-#include "pawnxml.h"
 
 int rp_level_up = 1;      /* ini [features] leveling */
 
@@ -51,8 +50,7 @@ typedef float (__attribute__((thiscall)) *rate_fn)(void *self, int arg);
 __attribute__((used))
 static uint32_t __cdecl support_xp(uint8_t *param, uint32_t xp, float arisen_total)
 {
-    uint32_t key = *(uint32_t*)(param + PARAM_OFF_KEY);
-    if (!rp_level_up || !rp_key_clone(key)) return xp;
+    if (!rp_level_up) return xp;
     uint32_t lv = *(uint32_t*)(param + PARAM_OFF_LEVEL);
     if (lv >= 200) return xp;
     uint8_t *b = game_pbase();
@@ -104,12 +102,6 @@ static void exp_add_shim(void)
         "jb     2f                     \n"
         "cmpl   $0, _rp_level_up       \n"
         "je     1f                     \n"
-        "pushl  %eax                   \n"
-        "movl   0x15e4(%edi), %eax     \n"   /* mRomPawnUniqueID */
-        "andl   $0xffff0000, %eax      \n"
-        "cmpl   $0x12000000, %eax      \n"   /* clone? */
-        "popl   %eax                   \n"
-        "jne    1f                     \n"
         "2:                            \n"
         "addl   %ecx, 0x2c4(%edi)      \n"
         "1:                            \n"
@@ -142,7 +134,7 @@ int discipline_install(void)
         return 0;
 
     /* C before A: the XP skip must be live before slots 2/3 reach the award */
-    int ok = patch_jmp6("discipline C: XP for slots 2/3 only if clone", 0x00780407u,
+    int ok = patch_jmp6("discipline C: XP for slots 2/3", 0x00780407u,
                         k_sig_c, sizeof k_sig_c, 4, (const void*)exp_add_shim);
     ok = ok && patch_bytes("discipline B: award gate", 0x007803AEu,
                            k_sig_b, sizeof k_sig_b, 7, k_nop6, sizeof k_nop6);

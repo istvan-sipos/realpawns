@@ -1,7 +1,8 @@
 /* rift: rift pawns that keep their progress, as clones.
  *
- * Hiring an official rift pawn (key 0x10LLIIII) makes a clone with its own
- * key 0x1200nnnn (store.c); the vanilla pawn is never touched.  A clone is
+ * A Wakestone used on a hired official rift pawn (key 0x10LLIIII) makes it a
+ * clone with its own key 0x1200nnnn (pawnuse.c, store.c); the vanilla pawn
+ * is never touched.  A clone is
  * built like any rift pawn, from its origin's template at its own saved
  * level, and then gets its saved progress on top.
  *
@@ -15,9 +16,9 @@
  *       pool refill).  After: a clone key is rebuilt from its file.
  *   FUN_007927c0(mgr, count)            random pool fill of pBase+0x16E0.
  *       After: re-walk the region.
- *   FUN_0043e0c0(pBase, idx, p, rec, flag)  party join (hire).  Before: a
- *       vanilla record gets a new clone key, so the party slot, the rift's
- *       "in party" marks and later favorites/history all carry it.
+ *   FUN_0043e0c0(pBase, idx, p, rec, flag)  party join (hire).  Logged
+ *       only: a hired pawn keeps its key.  A rift pawn becomes a clone when
+ *       it is given a Wakestone (pawnuse.c); a clone hired again stays one.
  * Every record handed out also gets the innate skills (innate.c). */
 
 #include <windows.h>
@@ -287,47 +288,28 @@ static void __cdecl on_pool(uint8_t *mgr)
 }
 
 static uint8_t *g_hire_rec;
-static uint32_t g_hire_old, g_hire_new;
 
 /* args: pBase, idx (0 main pawn, 1/2 = party slot 2/3), p, rec, flag */
 __attribute__((used))
 static void __cdecl on_hire_pre(const uint32_t *args)
 {
-    g_hire_rec = NULL;
-    uint8_t *mgr = (uint8_t*)args[0];
     uint32_t idx = args[1];
-    uint8_t *rec = (uint8_t*)args[3];
-    if ((args[4] & 0xFF) || (idx != 1 && idx != 2) || !mgr || !rec) return;
-    uint32_t key = rec_key(rec);
-    if (!rp_key_vanilla(key)) return;
-    /* the join is refused when the slot is taken */
-    if (mgr[PBASE_OFF_HIRE_SLOT + idx * PARTY_PARAM_STRIDE + PARAM_OFF_ALIVE] == 1)
-        return;
-    uint32_t nk = store_new_clone(key);
-    if (!nk) return;
-    memcpy(rec + REC_OFF_KEY, &nk, 4);
-    g_hire_rec = rec;
-    g_hire_old = key;
-    g_hire_new = nk;
+    g_hire_rec = (!(args[4] & 0xFF) && (idx == 1 || idx == 2))
+               ? (uint8_t*)args[3] : NULL;
 }
 
 __attribute__((used))
 static void __cdecl on_hire_post(const uint32_t *args, uint32_t ret)
 {
     uint8_t *rec = g_hire_rec;
-    if (!rec) return;
     g_hire_rec = NULL;
+    if (!rec || !(ret & 0xFF)) return;
     char nm[26];
     rec_name(rec, nm);
-    if (ret & 0xFF) {
-        patch_logf("hire: slot %u: '%s' %08X joins as clone %08X",
-                   args[1] + 1, nm, g_hire_old, g_hire_new);
-    } else {
-        memcpy(rec + REC_OFF_KEY, &g_hire_old, 4);
-        store_forget(g_hire_new);
-        patch_logf("hire: slot %u: '%s' %08X not joined; clone number %08X "
-                   "unused", args[1] + 1, nm, g_hire_old, g_hire_new);
-    }
+    uint32_t key = rec_key(rec);
+    patch_logf("hire: slot %u: '%s' %08X joins%s", args[1] + 1, nm, key,
+               rp_key_clone(key) ? " (clone, kept)" :
+               rp_key_vanilla(key) ? " (a Wakestone keeps it)" : "");
 }
 
 /* ---- shims ---------------------------------------------------------------

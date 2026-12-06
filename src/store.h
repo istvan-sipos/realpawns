@@ -41,13 +41,11 @@ uint32_t store_origin(uint32_t key);
 /* Keys of the clones saved at `level`, newest first.  Returns the count. */
 int store_by_level(int level, uint32_t *keys, int max);
 
-/* Allocate a clone key for a hire of `origin` and remember the origin
- * until the first capture.  Returns 0 when the numbers are used up or the
+/* Allocate a clone key for the rift pawn `origin` (made a clone with a
+ * Wakestone) and remember the origin until its first capture.  Returns 0 when the numbers are used up or the
  * counter can't be written. */
 uint32_t store_new_clone(uint32_t origin);
 
-/* Drop the remembered origin of a hire that didn't happen. */
-void store_forget(uint32_t key);
 
 /* Keys of the clones made from vanilla key `origin`.  Returns the count. */
 int store_clones_of(uint32_t origin, uint32_t *keys, int max);
