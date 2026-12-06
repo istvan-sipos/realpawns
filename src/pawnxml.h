@@ -108,10 +108,9 @@ int rp_parse_cmc(const char *xml, size_t len, struct rp_pawn *out);
 /* A byte range inside the inflated save XML. */
 struct rp_span { const char *p; size_t len; };
 
-/* Locate the hired-pawn blocks mCmc[1] and mCmc[2] (party slots 2 and 3)
- * of the first <array name="mCmc" ...> in the inflated save.
- * out[0] = slot 2, out[1] = slot 3; len = 0 when not found.
- * Returns the number found. */
-int rp_find_hired_blocks(const char *xml, size_t len, struct rp_span out[2]);
+/* Locate the pawn blocks mCmc[0..2] of the first <array name="mCmc" ...>
+ * in the inflated save: out[0] = main pawn (party slot 1), out[1] = slot
+ * 2, out[2] = slot 3; len = 0 when not found.  Returns the number found. */
+int rp_find_party_blocks(const char *xml, size_t len, struct rp_span out[3]);
 
 #endif

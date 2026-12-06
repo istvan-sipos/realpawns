@@ -28,7 +28,9 @@
  * Wakestone (item 151): never usable in vanilla (no use-kind bits).  In a
  * support pawn's bag it is usable while that pawn isn't a clone yet (any
  * pawn: rift, story, online) and persist is on; Use makes the pawn a
- * clone, which the save hook then keeps (store.c).  The Use path needs no change for it:
+ * clone, which the save hook then keeps (store.c).  In the main pawn's
+ * bag it asks for a copy of the main pawn, written as a new clone by the
+ * next save; the main pawn itself stays as it is.  The Use path needs no change for it:
  * FUN_00b747f0 runs the effect on the owner's actor and then removes one
  * from the owner's bag (FUN_0045edf0) for any item that isn't held.
  *
@@ -176,10 +178,13 @@ static uint32_t *slot_key(int slot)
 
 static int wakestone_check(uint8_t *item, int owner, const char **why)
 {
-    if (owner != 2 && owner != 3)                      { *why = "main pawn is always kept"; return RC_NO; }
+    if (owner < 1 || owner > 3)                        { *why = "not a pawn"; return RC_NO; }
     if ((*(uint32_t*)(item + I_FLAGS) >> 8) & 1)       { *why = "item busy"; return RC_BUSY; }
     if (!g_wakestone)                                  { *why = "persist is off"; return RC_NO; }
     if ((*why = pawn_refusal(owner)) != NULL)          return RC_NOW;
+    if (owner == 1)
+        return store_main_copy_pending() ? (*why = "copy saved at the next save", RC_NO)
+                                         : RC_OK;
     uint32_t key = *slot_key(owner);
     if (rp_key_clone(key))                             { *why = "already kept"; return RC_NO; }
     return RC_OK;
@@ -214,7 +219,10 @@ static int __cdecl wake_effect(uint8_t *item, uint8_t *actor)
     if (owner < 1 || owner > 3) return 0;
     /* FUN_00b747f0 may share an effect with the rest of the party; only
      * the owner's own call converts */
-    if (actor && actor == party_actor(owner)) wakestone_convert(owner);
+    if (actor && actor == party_actor(owner)) {
+        if (owner == 1) store_request_main_copy();
+        else wakestone_convert(owner);
+    }
     return 1;
 }
 

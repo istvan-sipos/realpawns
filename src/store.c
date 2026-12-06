@@ -22,6 +22,8 @@ static int             g_count, g_cap;
 static struct pending  g_pending[16];
 static int             g_npending;
 static uint32_t        g_next = 1;        /* next clone number */
+static int             g_copy_main;       /* main pawn copy asked for */
+static uint32_t        g_copy_key;        /* its clone key, once given */
 static CRITICAL_SECTION g_lock;
 static int             g_lock_ready;
 
@@ -371,6 +373,9 @@ static void log_capture(int slot, const struct rp_clone *c, const char *what)
                !p->has_incl ? "missing" : n ? incl : "none", what);
 }
 
+static int write_clone(int slot, struct rp_clone *cp, const char *blk,
+                       size_t blen, const char *what);
+
 static int capture_slot(int slot, const char *blk, size_t blen)
 {
     struct rp_clone c;
@@ -397,6 +402,14 @@ static int capture_slot(int slot, const char *blk, size_t blen)
                    "skipped", slot, c.pawn.name, key);
         return 0;
     }
+    return write_clone(slot, &c, blk, blen, "saved");
+}
+
+/* Write clone `c` (block `blk`) to its file and the cache. */
+static int write_clone(int slot, struct rp_clone *cp, const char *blk,
+                       size_t blen, const char *what)
+{
+    struct rp_clone c = *cp;
     if (c.pawn.level < 1 || c.pawn.level > 200) {
         patch_logf("capture: slot %d: '%s' %08X: level %u, not saved",
                    slot, c.pawn.name, c.key, c.pawn.level);
@@ -425,8 +438,86 @@ static int capture_slot(int slot, const char *blk, size_t blen)
     }
     LeaveCriticalSection(&g_lock);
     store_forget(c.key);
-    log_capture(slot, &c, "saved");
+    log_capture(slot, &c, what);
     return 1;
+}
+
+/* Copy of `blk` with the value of scalar `name` set to `value`.  Caller
+ * frees.  NULL when the scalar is missing. */
+static char *set_scalar(const char *blk, size_t len, const char *name,
+                        long long value, size_t *out_len)
+{
+    char tag[96];
+    int tl = _snprintf(tag, sizeof tag, "name=\"%s\" value=\"", name);
+    if (tl <= 0 || tl >= (int)sizeof tag) return NULL;
+    const char *end = blk + len, *v = NULL;
+    for (const char *p = blk; p + tl <= end; p++)
+        if (*p == 'n' && memcmp(p, tag, (size_t)tl) == 0) { v = p + tl; break; }
+    if (!v) return NULL;
+    const char *q = memchr(v, '"', (size_t)(end - v));
+    if (!q) return NULL;
+    char num[24];
+    int nl = _snprintf(num, sizeof num, "%lld", value);
+    size_t n = (size_t)(v - blk) + (size_t)nl + (size_t)(end - q);
+    char *o = malloc(n);
+    if (!o) return NULL;
+    memcpy(o, blk, (size_t)(v - blk));
+    memcpy(o + (v - blk), num, (size_t)nl);
+    memcpy(o + (v - blk) + nl, q, (size_t)(end - q));
+    *out_len = n;
+    return o;
+}
+
+/* The main pawn's block becomes a new clone's file: its own key, and
+ * mPawnType 0 (1 marks the player's own pawn).  The main pawn itself is
+ * left as it is. */
+static int copy_main(const char *blk, size_t blen)
+{
+    struct rp_clone c;
+    int rc = rp_parse_cmc(blk, blen, &c.pawn);
+    if (rc != 0 || !c.pawn.has_edit) {
+        patch_logf("capture: main pawn: parse error %d%s, copy not saved "
+                   "(retried at the next save)", rc,
+                   rc ? "" : " (no mEdit)");
+        return 0;
+    }
+    uint32_t origin = c.pawn.key;
+    if (!g_copy_key) g_copy_key = store_new_clone(origin);
+    if (!g_copy_key) {
+        g_copy_main = 0;
+        patch_logf("capture: main pawn: no clone number, copy dropped");
+        return 0;
+    }
+    size_t l1, l2;
+    char *t1 = set_scalar(blk, blen, "mRomPawnUniqueID", g_copy_key, &l1);
+    char *t2 = t1 ? set_scalar(t1, l1, "mPawnType", 0, &l2) : NULL;
+    free(t1);
+    if (!t2 || rp_parse_cmc(t2, l2, &c.pawn) != 0 || c.pawn.key != g_copy_key) {
+        free(t2);
+        patch_logf("capture: main pawn: cannot rewrite its block, copy not "
+                   "saved (retried at the next save)");
+        return 0;
+    }
+    c.key = g_copy_key;
+    c.origin = origin;
+    int ok = write_clone(1, &c, t2, l2, "main pawn copied");
+    free(t2);
+    if (ok) {
+        g_copy_main = 0;
+        g_copy_key = 0;
+    }
+    return ok;
+}
+
+void store_request_main_copy(void)
+{
+    g_copy_main = 1;
+    patch_logf("wakestone: main pawn: a copy is saved at the next save");
+}
+
+int store_main_copy_pending(void)
+{
+    return g_copy_main;
 }
 
 int store_capture_save(const void *sav, int len)
@@ -453,13 +544,16 @@ int store_capture_save(const void *sav, int len)
         return 0;
     }
 
-    struct rp_span blk[2];
-    rp_find_hired_blocks(xml, out_len, blk);
+    struct rp_span blk[3];
+    rp_find_party_blocks(xml, out_len, blk);
     int written = 0;
-    for (int i = 0; i < 2; i++) {
-        int slot = i + 2;
-        if (blk[i].len && game_slot_alive(slot))
-            written += capture_slot(slot, blk[i].p, blk[i].len);
+    for (int slot = 2; slot <= 3; slot++)
+        if (blk[slot - 1].len && game_slot_alive(slot))
+            written += capture_slot(slot, blk[slot - 1].p, blk[slot - 1].len);
+    if (g_copy_main) {
+        if (blk[0].len) written += copy_main(blk[0].p, blk[0].len);
+        else patch_logf("capture: main pawn block not found, copy not saved "
+                        "(retried at the next save)");
     }
     free(xml);
     return written;

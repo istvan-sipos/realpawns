@@ -26,6 +26,13 @@ FEATURES
   for any hired pawn: official rift pawns, story pawns such as Rook, and
   online pawns, whose copy becomes an offline pawn. For a pawn that is
   already a clone, the Wakestone stays greyed out.
+- A Wakestone copies your main pawn. Use one from your main pawn's
+  inventory and the next save stores a copy of it as a new clone. Your
+  main pawn stays exactly as it is; the copy turns up in the level
+  search at its level, so you can hire it as a support pawn, in this
+  playthrough or a later one. Until the game saves, a second Wakestone
+  stays greyed out (quitting without saving undoes it, Wakestone
+  included).
 - Clones remember. Each time the game saves, a hired clone's level, XP,
   stats, gear, learned and equipped skills, augments, vocation ranks,
   Discipline, inclination and bestiary knowledge are stored. When you

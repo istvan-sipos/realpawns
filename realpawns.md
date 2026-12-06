@@ -1089,3 +1089,26 @@ mGold / OnlinePoint, mPresentItem.
 - `store.c`: the header origin may be any key; `store_origin(key,
   &origin)` returns found/not found (origin 0 is valid now).
 - `pawnuse.c`: the Wakestone is usable for any non-clone in slot 2/3.
+
+## Main pawn copy (2026-12-06)
+
+- A Wakestone from the main pawn's bag (owner 1) asks for a copy:
+  `wakestone_check` → usable unless a copy is already pending;
+  `wake_effect` → `store_request_main_copy()`. The main pawn's key is
+  not touched (it is `0xFFFFFFFF`, `mPawnType` 1 in the user's save).
+- The next save capture reads `mCmc[0]` too (`rp_find_party_blocks`
+  now returns all three blocks) and, if a copy is pending,
+  `copy_main()`: allocate a clone number (kept across retries until the
+  file is written), set `mRomPawnUniqueID` = the clone key and
+  `mPawnType` = 0 in the block text (`set_scalar`), re-parse it, and
+  write the file with origin = the main pawn's key. Not a `0x10…` key,
+  so it is rebuilt template-free with its own looks.
+- `mPawnType` is not written into records anyway (`+0x13DC` stays the
+  template's), but the file carries 0 so nothing can ever read the
+  copy as the player's own pawn.
+- Quitting without saving drops the request (and the save still has
+  the Wakestone). No number is used until the save writes the copy.
+- Checked under wine against the user's save: the copy of 'Nana' (lv
+  131) is written as `12000001.xml` with key `0x12000001`, `mPawnType`
+  0, origin `FFFFFFFF`; a second capture without a request writes
+  nothing.

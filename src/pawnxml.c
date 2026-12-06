@@ -340,11 +340,11 @@ int rp_parse_cmc(const char *xml, size_t len, struct rp_pawn *out)
     return 0;
 }
 
-int rp_find_hired_blocks(const char *xml, size_t len, struct rp_span out[2])
+int rp_find_party_blocks(const char *xml, size_t len, struct rp_span out[3])
 {
     static const char anchor[] = "<array name=\"mCmc\" type=\"class\" count=\"3\">";
     static const char open[]   = "<class type=\"cSAVE_DATA_CMC\">";
-    memset(out, 0, 2 * sizeof *out);
+    memset(out, 0, 3 * sizeof *out);
     xspan all = { xml, xml + len };
     const char *a = xfind(all, anchor);
     if (!a) return 0;
@@ -359,11 +359,9 @@ int rp_find_hired_blocks(const char *xml, size_t len, struct rp_span out[2])
             break;
         const char *e = class_end(p, all.end, NULL);
         if (!e) break;
-        if (i > 0) {
-            out[i - 1].p = p;
-            out[i - 1].len = (size_t)(e - p);
-            found++;
-        }
+        out[i].p = p;
+        out[i].len = (size_t)(e - p);
+        found++;
         p = e;
     }
     return found;

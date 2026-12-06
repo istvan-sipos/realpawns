@@ -55,9 +55,15 @@ int store_clones_of(uint32_t origin, uint32_t *keys, int max);
 
 int store_count(void);
 
+/* A Wakestone was used from the main pawn's bag: the next capture writes a
+ * copy of the main pawn as a new clone (the main pawn stays as it is). */
+void store_request_main_copy(void);
+int store_main_copy_pending(void);
+
 /* Save-write hook entry: `sav` is the raw DDDA.sav buffer (32-byte header
- * + zlib).  Writes the file of each hired clone; other hired pawns are
- * skipped.  Returns the number of files written. */
+ * + zlib).  Writes the file of each hired clone (other hired pawns are
+ * skipped) and a requested main pawn copy.  Returns the number of files
+ * written. */
 int store_capture_save(const void *sav, int len);
 
 #endif
