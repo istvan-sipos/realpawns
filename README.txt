@@ -178,11 +178,16 @@ NOTES
   the realpawns folder. Hired pawns still earn Discipline and level up
   while they are in your party. Clones saved earlier still show up in the
   rift as they were saved, and their files aren't updated.
-- Progress is stored when the game saves. A clone you dismiss before
-  the next save forgets what it learned since the last one. Save after
-  using a Wakestone: a pawn you make a clone of and dismiss before the
-  next save is never stored at all, and the rift shows it as
-  unavailable. Quitting without saving undoes the Wakestone too.
+- Progress is stored when the game saves. A clone that leaves your
+  party before the next save, dismissed or back in the rift after dying
+  (Death, drowning), is stored at that save as it was when it left:
+  gear taken from it stays gone, and what it learned stays learned. The
+  game takes it from its list of recently used pawns, which holds four;
+  a clone you had for only a short while may not make that list, and
+  then keeps its last save. Quitting without saving undoes the
+  Wakestone too.
+- A clone comes back from the rift fully healed, even one that was
+  stored after dying.
 - Right after the Wakestone, your favorites and history still point at
   the original pawn; find the clone with the level search.
 - A clone of an official rift pawn is rebuilt from the game's own

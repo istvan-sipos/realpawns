@@ -113,4 +113,10 @@ struct rp_span { const char *p; size_t len; };
  * 2, out[2] = slot 3; len = 0 when not found.  Returns the number found. */
 int rp_find_party_blocks(const char *xml, size_t len, struct rp_span out[3]);
 
+/* Locate the cSAVE_DATA_CMC block keyed `key` in the first <array name=
+ * "<array>" ...> of the inflated save (e.g. "mCloseFriendPawn", the
+ * recently used pawns).  Returns 1 and *out when found, else 0. */
+int rp_find_block_by_key(const char *xml, size_t len, const char *array,
+                         uint32_t key, struct rp_span *out);
+
 #endif

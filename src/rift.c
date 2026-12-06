@@ -23,6 +23,11 @@
  *   FUN_0043e0c0(pBase, idx, p, rec, flag)  party join (hire).  Logged
  *       only: a hired pawn keeps its key.  A rift pawn becomes a clone when
  *       it is given a Wakestone (pawnuse.c); a clone hired again stays one.
+ *   FUN_0043e770(pBase, idx, died, ?)  party leave (dismissal, or the
+ *       return to the rift after dying).  Before: a clone leaving slot 2/3
+ *       is marked, so the next save writes it from mCloseFriendPawn: the
+ *       game files the pawn's full state there, then strips the gear from
+ *       the party slot it leaves.
  * Every record handed out also gets the innate skills (innate.c). */
 
 #include <windows.h>
@@ -153,6 +158,11 @@ static void overlay(uint8_t *rec, const struct rp_clone *c)
     }
     rec[R_LEVEL] = p->level;
     memcpy(rec + R_STATS,   p->stats,     sizeof p->stats);
+    {   /* fully healed: a clone saved after dying has 0 HP */
+        float *st = (float*)(rec + R_STATS);
+        st[0] = st[2] = st[1];          /* mHp, mHpMaxWhite = mHpMax */
+        st[3] = st[4] + st[5];          /* mStamina = base + level part */
+    }
     memcpy(rec + R_EXP,     &p->exp,      4);
     memcpy(rec + R_NEXTEXP, &p->next_exp, 4);
 
@@ -349,13 +359,30 @@ static void __cdecl on_hire_post(const uint32_t *args, uint32_t ret)
                rp_key_vanilla(key) ? " (a Wakestone keeps it)" : "");
 }
 
+/* args: pBase, idx (0 main pawn, 1/2 = party slot 2/3), died, ? */
+__attribute__((used))
+static void __cdecl on_leave(const uint32_t *args)
+{
+    uint8_t *b = (uint8_t*)args[0];
+    uint32_t idx = args[1];
+    if (!b || (idx != 1 && idx != 2)) return;
+    uint8_t *prm = b + PBASE_OFF_HIRE_SLOT + idx * PARTY_PARAM_STRIDE;
+    if (!prm[PARAM_OFF_ALIVE]) return;
+    uint32_t key = *(uint32_t*)(prm + PARAM_OFF_KEY);
+    patch_logf("leave: slot %u: %08X leaves the party%s%s", idx + 1, key,
+               (args[2] & 0xFF) ? " (died)" : "",
+               rp_key_clone(key) ? ", saved as it is now at the next save" : "");
+    store_left_party(key);
+}
+
 /* ---- shims ---------------------------------------------------------------
  * Each re-pushes the caller's stack arguments, CALLs the trampoline (which
  * pops them again: all are callee-cleanup), then runs the C body with the
  * original return value preserved in EAX.  EAX is also an input of
  * FUN_00792510 (level) and is passed through untouched. */
 
-void *rp_tr_search, *rp_tr_dispatch, *rp_tr_pool, *rp_tr_build, *rp_tr_hire;
+void *rp_tr_search, *rp_tr_dispatch, *rp_tr_pool, *rp_tr_build, *rp_tr_hire,
+     *rp_tr_leave;
 
 __attribute__((naked, used))
 static void search_shim(void)          /* stdcall(mgr, out), EAX = level */
@@ -454,6 +481,18 @@ static void hire_shim(void)            /* stdcall(pBase, idx, p, rec, flag) */
     );
 }
 
+__attribute__((naked, used))
+static void leave_shim(void)           /* stdcall(pBase, idx, died, ?) */
+{
+    __asm__ (
+        "leal   4(%esp), %eax          \n"
+        "pushl  %eax                   \n"   /* arg: args */
+        "call   _on_leave              \n"
+        "addl   $4, %esp               \n"
+        "jmp    *_rp_tr_leave          \n"
+    );
+}
+
 /* ---- install --------------------------------------------------------------- */
 
 /* PUSH EBX; PUSH EBP; MOV EBP,[ESP+0xC] | CMP byte [EBP+4],1; PUSH ESI; PUSH EDI; MOV EDI,EAX */
@@ -471,6 +510,10 @@ static const uint8_t k_build_sig[] =
 /* PUSH EBX; MOV EBX,[ESP+8] | CMP byte [EBX+0x1C],0; PUSH EBP; MOV EBP,[ESP+0x10] */
 static const uint8_t k_hire_sig[] =
     { 0x53, 0x8B, 0x5C, 0x24, 0x08, 0x80, 0x7B, 0x1C, 0x00, 0x55, 0x8B, 0x6C, 0x24, 0x10 };
+/* PUSH EBP; MOV EBP,ESP; AND ESP,-16 | SUB ESP,0x204; PUSH EBX; PUSH ESI; MOV ESI,[EBP+8] */
+static const uint8_t k_leave_sig[] =
+    { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x04, 0x02, 0x00, 0x00,
+      0x53, 0x56, 0x8B, 0x75, 0x08 };
 /* synthesizer prologue: PUSH EBP; MOV EBP,ESP; AND ESP,-8; SUB ESP,0x3C; PUSH EBX; MOV EBX,[EBP+0xC] */
 static const uint8_t k_synth_sig[] =
     { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x83, 0xEC, 0x3C, 0x53, 0x8B, 0x5D, 0x0C };
@@ -498,6 +541,9 @@ int rift_install(void)
     rp_tr_hire = patch_detour("party join (FUN_0043e0c0)", 0x0043E0C0u,
                               k_hire_sig, sizeof k_hire_sig, 5,
                               (const void*)hire_shim);
+    rp_tr_leave = patch_detour("party leave (FUN_0043e770)", 0x0043E770u,
+                               k_leave_sig, sizeof k_leave_sig, 6,
+                               (const void*)leave_shim);
     return rp_tr_search && rp_tr_dispatch && rp_tr_pool && rp_tr_build &&
-           rp_tr_hire;
+           rp_tr_hire && rp_tr_leave;
 }

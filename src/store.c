@@ -24,6 +24,8 @@ static int             g_npending;
 static uint32_t        g_next = 1;        /* next clone number */
 static int             g_copy_main;       /* main pawn copy asked for */
 static uint32_t        g_copy_key;        /* its clone key, once given */
+static uint32_t        g_left[8];         /* clones that left the party */
+static int             g_nleft;
 static CRITICAL_SECTION g_lock;
 static int             g_lock_ready;
 
@@ -353,6 +355,14 @@ int store_count(void)
     return g_count;
 }
 
+/* Where a capture came from: party slot 2/3, the main pawn (1), or the
+ * recently used pawns (0). */
+static const char *where(int slot)
+{
+    static const char *const W[] = { "left the party", "main pawn", "slot 2", "slot 3" };
+    return slot >= 0 && slot <= 3 ? W[slot] : "?";
+}
+
 static void log_capture(int slot, const struct rp_clone *c, const char *what)
 {
     static const char *const INCLN[RP_INCL] = {
@@ -366,8 +376,8 @@ static void log_capture(int slot, const struct rp_clone *c, const char *what)
             n += _snprintf(incl + n, sizeof incl - n, "%s%s %.0f",
                            n ? ", " : "", INCLN[k], p->incl_value[k]);
     incl[sizeof incl - 1] = 0;
-    patch_logf("capture: slot %d: '%s' %08X (clone of %08X) lv %u exp %u/%u, "
-               "voc %u rank %u, DP %d, inclination %s: %s", slot, p->name,
+    patch_logf("capture: %s: '%s' %08X (clone of %08X) lv %u exp %u/%u, "
+               "voc %u rank %u, DP %d, inclination %s: %s", where(slot), p->name,
                c->key, c->origin, p->level, p->exp, p->next_exp, p->job,
                p->job < RP_JOBS ? p->job_level[p->job] : 0, p->job_point,
                !p->has_incl ? "missing" : n ? incl : "none", what);
@@ -381,25 +391,25 @@ static int capture_slot(int slot, const char *blk, size_t blen)
     struct rp_clone c;
     int rc = rp_parse_cmc(blk, blen, &c.pawn);
     if (rc != 0) {
-        patch_logf("capture: slot %d: parse error %d, not saved", slot, rc);
+        patch_logf("capture: %s: parse error %d, not saved", where(slot), rc);
         return 0;
     }
     uint32_t key = c.pawn.key;
 
     if (rp_key_vanilla(key)) {
-        patch_logf("capture: slot %d: '%s' %08X: rift pawn, not kept (a "
-                   "Wakestone makes it a clone)", slot, c.pawn.name, key);
+        patch_logf("capture: %s: '%s' %08X: rift pawn, not kept (a "
+                   "Wakestone makes it a clone)", where(slot), c.pawn.name, key);
         return 0;
     } else if (rp_key_clone(key)) {
         c.key = key;
         if (!store_origin(key, &c.origin)) {
-            patch_logf("capture: slot %d: '%s' %08X: origin unknown (file "
-                       "deleted?), not saved", slot, c.pawn.name, key);
+            patch_logf("capture: %s: '%s' %08X: origin unknown (file "
+                       "deleted?), not saved", where(slot), c.pawn.name, key);
             return 0;
         }
     } else {
-        patch_logf("capture: slot %d: '%s' %08X is not a rift pawn clone, "
-                   "skipped", slot, c.pawn.name, key);
+        patch_logf("capture: %s: '%s' %08X is not a rift pawn clone, "
+                   "skipped", where(slot), c.pawn.name, key);
         return 0;
     }
     return write_clone(slot, &c, blk, blen, "saved");
@@ -411,8 +421,8 @@ static int write_clone(int slot, struct rp_clone *cp, const char *blk,
 {
     struct rp_clone c = *cp;
     if (c.pawn.level < 1 || c.pawn.level > 200) {
-        patch_logf("capture: slot %d: '%s' %08X: level %u, not saved",
-                   slot, c.pawn.name, c.key, c.pawn.level);
+        patch_logf("capture: %s: '%s' %08X: level %u, not saved",
+                   where(slot), c.pawn.name, c.key, c.pawn.level);
         return 0;
     }
 
@@ -420,7 +430,7 @@ static int write_clone(int slot, struct rp_clone *cp, const char *blk,
     clone_path(path, sizeof path, c.key);
     int hl = _snprintf(hdr, sizeof hdr, k_header_fmt, c.origin);
     if (write_file(path, hdr, (size_t)hl, blk, blen) != 0) {
-        patch_logf("capture: slot %d: cannot write %s", slot, path);
+        patch_logf("capture: %s: cannot write %s", where(slot), path);
         return 0;
     }
 
@@ -520,6 +530,61 @@ int store_main_copy_pending(void)
     return g_copy_main;
 }
 
+/* Key in live party slot `slot` (0 when no save is loaded). */
+static uint32_t party_key(int slot)
+{
+    uint8_t *b = game_pbase();
+    if (!b) return 0;
+    return *(uint32_t*)(b + PARTY_PARAM_BASE +
+                        (uint32_t)slot * PARTY_PARAM_STRIDE + PARAM_OFF_KEY);
+}
+
+void store_left_party(uint32_t key)
+{
+    if (!g_lock_ready || !rp_key_clone(key)) return;
+    EnterCriticalSection(&g_lock);
+    int i;
+    for (i = 0; i < g_nleft && g_left[i] != key; i++) ;
+    if (i == g_nleft) {
+        if (g_nleft == (int)(sizeof g_left / sizeof *g_left)) {
+            memmove(g_left, g_left + 1, (size_t)(g_nleft - 1) * sizeof *g_left);
+            g_nleft--;
+        }
+        g_left[g_nleft++] = key;
+    }
+    LeaveCriticalSection(&g_lock);
+}
+
+/* Write each clone that left the party since the last save from its block in
+ * mCloseFriendPawn (the recently used pawns): the game files a pawn's full
+ * state there when it leaves, and strips the gear from the party slot it
+ * leaves behind.  A clone back in the party (`live`) was captured from its
+ * slot already.  Every mark is cleared: found or not, the list won't change
+ * for it before it is hired again. */
+static int capture_left(const char *xml, size_t len, const uint32_t live[2])
+{
+    uint32_t keys[8];
+    EnterCriticalSection(&g_lock);
+    int n = g_nleft;
+    memcpy(keys, g_left, (size_t)n * sizeof *keys);
+    g_nleft = 0;
+    LeaveCriticalSection(&g_lock);
+
+    int written = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t key = keys[i];
+        if (key == live[0] || key == live[1]) continue;
+        struct rp_span b;
+        if (!rp_find_block_by_key(xml, len, "mCloseFriendPawn", key, &b)) {
+            patch_logf("capture: %08X left the party but isn't in the recently "
+                       "used pawns: keeps its last save", key);
+            continue;
+        }
+        written += capture_slot(0, b.p, b.len);
+    }
+    return written;
+}
+
 int store_capture_save(const void *sav, int len)
 {
     if (!g_lock_ready || !g_dir[0]) return 0;
@@ -547,9 +612,13 @@ int store_capture_save(const void *sav, int len)
     struct rp_span blk[3];
     rp_find_party_blocks(xml, out_len, blk);
     int written = 0;
+    uint32_t live[2] = { 0, 0 };
     for (int slot = 2; slot <= 3; slot++)
-        if (blk[slot - 1].len && game_slot_alive(slot))
+        if (blk[slot - 1].len && game_slot_alive(slot)) {
             written += capture_slot(slot, blk[slot - 1].p, blk[slot - 1].len);
+            live[slot - 2] = party_key(slot);
+        }
+    written += capture_left(xml, out_len, live);
     if (g_copy_main) {
         if (blk[0].len) written += copy_main(blk[0].p, blk[0].len);
         else patch_logf("capture: main pawn block not found, copy not saved "

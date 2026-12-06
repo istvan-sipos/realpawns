@@ -1112,3 +1112,41 @@ mGold / OnlinePoint, mPresentItem.
   131) is written as `12000001.xml` with key `0x12000001`, `mPawnType`
   0, origin `FFFFFFFF`; a second capture without a request writes
   nothing.
+
+## Clones that leave the party (2026-12-06)
+
+Problem: capture read only the party blocks `mCmc[1..2]` of slots still in
+the party, so a clone that died (Death, drowning) or was dismissed between
+two saves kept its previous save: progress since then lost, and gear taken
+from it came back on the next hire (duplication).
+
+Findings (user's saves before/after a drowning and a Death kill):
+
+- Leaving the party is `FUN_0043e770(pBase, idx, died, ?)` (stdcall, `ret
+  0x10`; idx 0 main pawn, 1/2 = slots 2/3). Callers: `FUN_0043e3c0`
+  (dismissal, died = 0) and `FUN_0043e4c0` (return to the rift after dying,
+  died = 1, which bumps `mDieCnt`). For a support pawn it runs
+  `FUN_00448810` (online counters `param+0x15D0..`: mWithTime, mEmployCnt,
+  mDieCnt, ...) → `FUN_00447f70`, which copies the slot (`FUN_004474b0`)
+  into the 4-entry recently used list `pBase+0x9E470` (count `+0x9E468`),
+  saved as `mCloseFriendPawn`. An entry with the same key is replaced;
+  when the list is full a pawn whose mWithTime is below the last entry's is
+  not filed. Then the slot is stripped (all 12 equip entries emptied, death
+  status) and its alive flag cleared.
+- The stripped block stays in the save's `mCmc[slot]` with `mCmcBeFlag`
+  false (`mCmcIsDead` stays false). Capturing it would store a naked pawn:
+  the in-party check must stay.
+- The `mCloseFriendPawn` entry equals the living pawn except HP 0, the
+  status and the online counters. A dead main pawn is not stripped
+  (gear kept, HP 0, and it kept the Death encounter count it gained).
+
+Fix: pre-call detour on `FUN_0043e770` (sig `55 8B EC 83 E4 F0 81 EC 04 02
+00 00 53 56 8B 75 08`, 6 stolen bytes) marks a clone key leaving slot 2/3
+(`store_left_party`). The next capture writes each marked key's block from
+`mCloseFriendPawn` (`rp_find_block_by_key`) unless that key is back in the
+party (captured from its slot), logs a key not found in the list, and
+clears the marks. The rebuild sets mHp = mHpMaxWhite = mHpMax and mStamina
+= mStaminaBase + mStaminaLv, since a block stored after dying has 0 HP.
+Verified offline against the post-Death save: 12000019's file equals its
+`mCloseFriendPawn` block, full gear.
+

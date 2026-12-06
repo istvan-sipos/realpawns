@@ -60,9 +60,15 @@ int store_count(void);
 void store_request_main_copy(void);
 int store_main_copy_pending(void);
 
+/* Clone `key` left the party (dismissed, or returned to the rift after
+ * dying): the next capture writes it from the save's recently used pawns,
+ * which hold its state from the moment it left. */
+void store_left_party(uint32_t key);
+
 /* Save-write hook entry: `sav` is the raw DDDA.sav buffer (32-byte header
  * + zlib).  Writes the file of each hired clone (other hired pawns are
- * skipped) and a requested main pawn copy.  Returns the number of files
+ * skipped), of each clone that left the party since the last save, and a
+ * requested main pawn copy.  Returns the number of files
  * written. */
 int store_capture_save(const void *sav, int len);
 

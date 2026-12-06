@@ -366,3 +366,40 @@ int rp_find_party_blocks(const char *xml, size_t len, struct rp_span out[3])
     }
     return found;
 }
+
+int rp_find_block_by_key(const char *xml, size_t len, const char *array,
+                         uint32_t key, struct rp_span *out)
+{
+    static const char open[] = "<class type=\"cSAVE_DATA_CMC\">";
+    char anchor[96];
+    int an = snprintf(anchor, sizeof anchor, "<array name=\"%s\" type=\"class\" count=\"", array);
+    out->p = NULL;
+    out->len = 0;
+    if (an <= 0 || an >= (int)sizeof anchor) return 0;
+    xspan all = { xml, xml + len };
+    const char *a = xfind(all, anchor);
+    if (!a) return 0;
+    const char *p = a + an;
+    char *num_end;
+    long count = strtol(p, &num_end, 10);
+    if (num_end == p || count <= 0 || count > 64) return 0;
+    p = memchr(num_end, '>', (size_t)(all.end - num_end));
+    if (!p) return 0;
+    p++;
+    for (long i = 0; i < count; i++) {
+        while (p < all.end && (*p == '\n' || *p == '\r' || *p == ' ' || *p == '\t')) p++;
+        if ((size_t)(all.end - p) < sizeof open - 1 ||
+            memcmp(p, open, sizeof open - 1) != 0)
+            return 0;
+        const char *e = class_end(p, all.end, NULL);
+        if (!e) return 0;
+        struct rp_pawn pw;
+        if (rp_parse_cmc(p, (size_t)(e - p), &pw) == 0 && pw.key == key) {
+            out->p = p;
+            out->len = (size_t)(e - p);
+            return 1;
+        }
+        p = e;
+    }
+    return 0;
+}
